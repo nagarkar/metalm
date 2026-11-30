@@ -72,8 +72,11 @@ reviewed against those sources.
    across the whole machine (live and test) and changes which transitions fire is a top-level
    split: two superstates, the larger behaviour under one and only what the other allows under the
    second, or an orthogonal component that grants and withholds. A mode variable may only scale
-   quantities (a speed limit, a gain, a report rate). The mode has one owner AO; the others learn it
-   by events (rule 12).
+   quantities (a speed limit, a gain, a report rate). The mode is a state in one owner AO only. The
+   others get a settings event (rule 13) carrying values (a speed cap, a log level, a report rate),
+   not the mode's name, and keep them as extended state variables, set in an internal transition. A
+   receiver needs states of its own only if the values would change which transitions fire in more
+   than one place.
 9. **Post or publish:**
    - **post** when there is one logical recipient the sender should know: a request, a command
      for one AO, a reply. A reply goes to the requester named in the request event (a pointer or
@@ -105,7 +108,8 @@ reviewed against those sources.
     or boards (switching the robot between live and test) is a request to the one owner of that
     mode (rule 8). The owner changes state, then tells the others by publishing the result; where
     the others must confirm before the change counts (another board), the owner waits for their
-    answers with a timeout and reports the outcome.
+    answers with a timeout and reports the outcome. A receiver that resets on its own comes up with
+    the safe values, and the owner sends the settings again each time that receiver's link comes up.
 14. **Doing something and returning to where you were.**
     - Something instant: an internal transition (no exit, no entry, the state is kept).
     - Something that takes time but does not change how other events are handled: stay in the

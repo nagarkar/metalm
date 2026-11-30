@@ -71,6 +71,7 @@ Scope: what a good design looks like — principles, OOAD patterns, concurrency,
 - Use when: state explosion threatens, behavior depends on context, or entry/exit must acquire and release resources strictly.
 - Draw every HSM as a Mermaid `stateDiagram-v2` with composite states; the diagram and the code use the same state names.
 - Leave alone: a two- or three-state flag; an enum is enough.
+- How to design them (states, events, post or publish, commands, modes): `state-machines.md`.
 
 ## Patterns that complement actors and HSMs
 

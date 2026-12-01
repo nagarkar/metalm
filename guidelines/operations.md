@@ -19,7 +19,7 @@ Scope: served apps on this Mac, their servers and launch agents, and checking pa
 - A new app takes the next free tailnet port and gets a row in the owner's table (`~/.claude/CLAUDE.md`), a launch agent, and a sandbox script before its first UI change.
 
 ## tailscale serve
-- `tailscale serve` changes exposure: run it only on the owner's word in chat.
+- `tailscale serve` changes exposure. You may run it yourself to serve again a port that has been served before: the app's tailnet port in the served-apps table, pointed at that app's own local server. Everything else related to Tailscale (a new port, another app's port, `off`, `reset`, Funnel, settings): run it only on the owner's word in chat.
 - One form only: `tailscale serve --bg --https=<port> http://127.0.0.1:<local>`. Always pass `--https` explicitly; a bare `--bg <port>` takes the 443 slot. Superseded forms: `--https=8443 8777` (no URL), bare `serve --bg <port>`.
 - Confirm with `tailscale serve status`.
 - Run Tailscale commands unsandboxed or ask the owner to run them in a terminal (the sandbox fails with "The Tailscale GUI failed to start"). CLI path: `/usr/local/bin/tailscale`.

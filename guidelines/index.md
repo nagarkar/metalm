@@ -17,7 +17,7 @@ Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill de
 | put `.env` outside the checkout, share one between repos, or read a new environment variable | `coding.md#where-env-lives` |
 | write or change a CLI verb, its help, completion, board, `setup` or `doctor` | `cli.md` |
 | write code, skill, MCP server, or an LLM call | `coding.md` |
-| write or change tests, or claim something works | `testing.md` |
+| write or change tests, or claim something works; change touch, gestures or a phone layout, or claim it works on a phone | `testing.md`; phone: `testing.md#phone-testing` |
 | move code between repos, or decide where a test belongs | `testing.md#where-tests-live` |
 | touch a served page, server, launch agent, Tailscale | `operations.md` |
 | check, diagnose or screenshot a served page (including "the owner cannot see it") | `operations.md#browser-checks` and `operations.md#served-apps` |

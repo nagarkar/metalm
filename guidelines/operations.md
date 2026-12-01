@@ -61,7 +61,7 @@ Scope: served apps on this Mac, their servers and launch agents, and checking pa
 - Self-contained HTML review pages need no local server; publish with the same file path so the URL stays stable on republish.
 
 ## Browser checks
-- Check pages in real Chrome, driven with `mcp__claude-in-chrome__*`, at desktop width and at 375 px mobile width.
+- Check pages in real Chrome, driven with `mcp__claude-in-chrome__*`, at desktop width and at 375 px mobile width. Width checks layout; touch and gestures are checked on a simulated phone (`testing.md#phone-testing`).
 - This holds for diagnosis too. When the owner reports a page as missing or broken, check it in real Chrome or with `curl` against the tailnet URL, never the Browser pane: its blocked fetches look like a broken page and send the diagnosis the wrong way.
 - Exception: the pane blocks fetches only on the tailnet name; on `http://127.0.0.1:<port>` they work. Its `mobile` preset is then the one true 375 px check: real Chrome will not size a window below ~500 px, and headless Chrome renders at 500 px whatever `--window-size` says. Use it on loopback for layout only, read-only, and say so. (owner)
 - Beyond "it renders", the check answers the readability questions in `ui.md`.

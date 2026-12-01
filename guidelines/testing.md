@@ -128,7 +128,7 @@ Write one per area at `docs/test-plan.md` (or `docs/<area>-test-plan.md`).
 
 - A "verified" claim names which check found what. Mechanical checks alone are not "verified".
 - **Real server**: a page change is done only after tests, a restart of the real server, and a read-only check in every state the page draws differently. Procedure, sandbox for states real data lacks, and boundaries: operations.md.
-- Pages are checked in a real browser at desktop and 375 px widths before handing them over.
+- Pages are checked in a real browser at desktop and 375 px widths before handing them over. That checks layout only; how a page behaves on a phone needs Phone testing (below).
 - Verify on real-but-bounded data (one chapter, one ticker) and run the repo's verify/check verb on real artifacts before asking the owner to approve. Larger checks run outside the test runner on a copy of the production workspace; record measured results and timings in the design doc, each timing with its context (machine, sample size, date). A rehearsal (paper/test) runs at the size and configuration production will face; never test small and run bigger.
 - Deterministic output checks on every item (e.g. a per-region OCR read-back at fixed DPI; pixel or frame diff against a rendered reference with a config tolerance) prove fidelity; whole-image heuristics do not.
 - **Performance**: one deterministic measurement before/after at a fixed input size with expected numbers. Prefer counts (queries, calls, bytes, rows) over wall-clock, e.g. sqlite statements via `set_trace_callback` for 50 customers: 51 before, 1 after. Wall-clock only with a fixed large input and a ≥5x ratio. Assert output identical before and after.
@@ -138,6 +138,19 @@ Write one per area at `docs/test-plan.md` (or `docs/<area>-test-plan.md`).
 - Measure the verifier and the loop: periodically audit a refuted candidate for false refutation; show learning metrics with n (acceptance, repeat-rejection, revert rate). Approval alone is not proof of quality; record reverts as outcomes.
 - Score a policy against its road not taken on every occurrence, paper/test included.
 - Human quality sign-off is a release gate separate from automated correctness.
+
+## Phone testing
+
+Scope: every app built for phones, or for phones and desktop: a served page the owner opens on a phone, a native app.
+- **When:** after any change to touch or gesture handling (drag, long press, swipe, pinch, scroll), to a phone layout, or to anything the owner uses on the phone, and before saying it works on a phone.
+- **Not phone tests:** events synthesised in JavaScript (`dispatchEvent(new PointerEvent(…))`), a desktop browser narrowed to phone width, and desktop mobile emulation (the Browser pane's `mobile` preset, DevTools device mode). None of them reaches the phone browser's own gesture handling: text selection, callout menu, magnifier, scrolling, zoom. They check layout only; say so. Playwright's Chromium with CDP `Input.dispatchTouchEvent` sends real touches, but Android-style, never iOS Safari's.
+- **Test on the owner's platform** (an iPhone: iOS Safari, or the iOS app) in the iOS Simulator, through the Claude desktop app's `mcp__Claude_Code_iOS_Simulator__control`:
+  1. `attach` first, naming a device (e.g. "iPhone 16 Pro"). The owner grants that device in the simulator panel; a request left unanswered is not shown again for a while, so ask the owner in chat to grant it.
+  2. A served page: `open_url` with the app's loopback URL (a sandbox server for a branch) or its tailnet https URL (the owner's own path; name and port in the served-apps table of the owner's `~/.claude/CLAUDE.md`). A freshly booted simulator can leave the first page blank: open it again. A native app: build it, then `launch`.
+  3. Make the gestures the owner makes, the way the owner makes them: `touch_path` (points with `dt_ms`) for drags, including a press held still before moving; `tap` with `duration` for a long press; `touch2_path` for pinch.
+  4. `screenshot` after each gesture. Check the page did what it should and the browser's own handling (text selection, callout, page scroll) did not take over. Coordinates are device points; the screenshot is scaled.
+- Report the device, the URL or build, each gesture and what its screenshot showed. Without a simulator run, label phone behaviour "untested on a phone" and ask the owner to try one concrete gesture on their phone, with the link.
+- Why: a touch fix checked only with synthesised events in a narrowed desktop browser was reported as working; on the owner's iPhone a press-and-drag started Safari's text selection instead of the page's selection box.
 
 ## Toolchain
 

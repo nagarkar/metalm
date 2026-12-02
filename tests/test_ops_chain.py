@@ -31,7 +31,9 @@ class Launchd:
             self.began[label] = self.now
             self.runs[label] += 1
             return 0, ""
-        return 0, f"\tstate = {'running' if self.running(label) else 'not running'}\n\truns = {self.runs[label]}\n\tlast exit code = 0\n"
+        fresh = label in self.began and self.now < self.began[label] + 1  # launchd's moment between start and "running"
+        state = "xpcproxy" if fresh else "running" if self.running(label) else "not running"
+        return 0, f"\tstate = {state}\n\truns = {self.runs[label]}\n\tlast exit code = 0\n"
 
 
 @pytest.fixture

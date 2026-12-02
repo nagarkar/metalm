@@ -81,7 +81,8 @@ def test_a_link_taken_by_something_else_stops_before_any_write(home: Path) -> No
     before = snapshot(home)
     result = install(home)
     assert result.returncode == 1
-    assert result.stderr.startswith("error: ") and "points to /usr/bin/true" in result.stderr
+    # A PATH without gh (launchd's) prints a warning line first.
+    assert any(line.startswith("error: ") and "points to /usr/bin/true" in line for line in result.stderr.splitlines())
     assert snapshot(home) == before
 
 

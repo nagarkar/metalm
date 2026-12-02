@@ -24,7 +24,7 @@ from typing import Iterator
 
 from metalm_ops import status as health
 from metalm_ops.config import Config, ImproveRepo, Repo
-from metalm_ops.improve import agents, brake, cadence, gates, lenses, process, signals, store
+from metalm_ops.improve import agents, brake, cadence, gates, lenses, process, quota, signals, store
 
 GUIDELINES_DIR = Path("~/.claude/metalm/guidelines")
 SLEEP = time.sleep
@@ -342,6 +342,7 @@ def status(config: Config, *, repo: str | None = None, now: datetime | None = No
         "ok": not brake_error and not any(item.get("error") for item in repositories),
         "brake_error": brake_error,
         "codex_limit_until": codex_limit(config),
+        "hunt": quota.last(config),
         "next": "metalm-ops improve run --dry-run",
     }
     if repo is not None:
@@ -474,7 +475,7 @@ def _body(
             if tests
             else "- No test file changed (the change touches no executable code, or existing tests cover it).\n"
         )
-        + (f"- The measurement was re-run after the change: {change}\n" if change else "")
+        + (f"- {'Proof of the bug' if lens.name == lenses.HUNT else 'The measurement was re-run after the change'}: {change}\n" if change else "")
         + measurement
         + f"\n## Reviewer concerns and how they were resolved\n\n{reviews}\n"
         "## Where to start\n\n"
@@ -842,7 +843,8 @@ def _run_repo(
         _link_venv(repository, worktree, directory)
         _link_node_modules(repository, worktree)
         available = lenses.applicable(selected, _command(["git", "ls-files", "-z"], cwd=worktree, directory=directory).split("\0"))
-        if forced_lens is not None and forced_lens not in available:
+        hunting = forced_lens == lenses.HUNT
+        if forced_lens is not None and forced_lens not in available and not (hunting and lenses.hunts(selected)):
             row.update(outcome="skipped", reason=f"lens {forced_lens} is not applicable")
             return row
         base = _command(["git", "rev-parse", "HEAD"], cwd=worktree, directory=directory).strip()
@@ -853,7 +855,9 @@ def _run_repo(
         (directory / "signals.json").write_text(json.dumps(report, indent=2, default=str))
         avoid = recent_targets(config, repository.name, started)
         seed = f"{repository.name}|{started:%Y-%m-%d}"
-        if forced_lens is not None:
+        if hunting:
+            chosen, picked, empty = forced_lens, signals.hunt_targets(worktree, report, avoid=avoid), []
+        elif forced_lens is not None:
             chosen, picked, empty = forced_lens, signals.candidates(report, forced_lens, avoid=avoid, seed=seed), []
         else:
             latest = lenses.completed(store.read_runs(config, repository.name, limit=1000000))
@@ -888,7 +892,7 @@ def _run_repo(
             "claude_md": claude_md,
         }
         template, prompt = _prompt(
-            "propose",
+            "hunt" if hunting else "propose",
             {
                 **common,
                 "max_files": settings.max_files,
@@ -977,10 +981,19 @@ def _run_repo(
                 (directory / "propose.first.json").write_text(json.dumps(proposal, indent=2))
                 prompt = _repair_prompt(first_prompt, proposal, failure)
         _keep_junit(config, repository.name, directory)
-        after = signals.measure(worktree, ruff_bin=RUFF_BIN, excludes=excludes, thresholds=selected.thresholds, junit=directory / "junit.xml", now=started)
-        better, change = signals.improved(target, after)
-        if not better:
-            raise gates.GateError(change)
+        if hunting:
+            try:
+                proven = gates.prove(repository, worktree, directory, base, measured["files"], signals.is_test)
+            except gates.NotProven as error:
+                row.update(outcome="skipped", reason=f"{lenses.PROPOSER_SKIP}bug not proven: {error}")
+                return row
+            change = f"{', '.join(proven)} fails on the original code and passes with the fix."
+            proposal["measurement"] = f"Checked by the system, not by the writer: {change}"
+        else:
+            after = signals.measure(worktree, ruff_bin=RUFF_BIN, excludes=excludes, thresholds=selected.thresholds, junit=directory / "junit.xml", now=started)
+            better, change = signals.improved(target, after)
+            if not better:
+                raise gates.GateError(change)
         row["finding_change"] = change
         row.update(
             diff_stat=measured["diff_stat"],
@@ -1209,6 +1222,67 @@ def _outcome(config: Config, run_id: str, repository: str, now: datetime, outcom
     return row
 
 
+def _brake_after(config: Config, repository: Repo, run_id: str, now: datetime) -> str:
+    """Apply a brake the run just earned; the reason when applying it failed."""
+    trigger = brake.trigger(store.read_runs(config, repository.name, limit=1000000), brake.last_brake(config, repository.name))
+    if not trigger:
+        return ""
+    try:
+        result = brake.apply(config, repository.name, trigger, run_id, now)
+        return "" if result["ok"] else result["reason"]
+    except Exception as error:
+        return str(error)
+
+
+HUNT_WINDOW = timedelta(minutes=150)  # no hunt starts later than this after its slot began, so the next slot finds the lock free
+HUNT_FAILURES = 2  # hunts in a row that could not run: something shared is broken, so stop instead of failing every repo
+
+
+def _hunts(config: Config, selected: list, run_id: str, now: datetime, demand: dict[str, float]) -> tuple[list[dict], str]:
+    """Hunt for bugs, one repository at a time, while the weekly Codex quota is under its pace.
+    Returns the hunts and why they stopped. The repository hunted longest ago goes first; ties go to the more active one."""
+    settings = config.improve
+    if settings is None or not settings.quota_target_percent:
+        return [], ""
+    if not settings.enabled or (config.state_dir / "improve" / "PAUSE").exists():
+        return [], "system paused"
+    try:
+        braked = {entry["repo"] for entry in brake.read(config, fetch=False)}
+    except Exception as error:
+        return [], f"could not read metalm's brake list: {error}"
+
+    def last_hunt(name: str) -> str:
+        return max(
+            (row["finished"] for row in store.read_runs(config, name, limit=1000000) if row["category"] == lenses.HUNT and row["codex_calls"]), default=""
+        )
+
+    waiting = [(entry, repository) for entry, repository in selected if lenses.hunts(entry) and repository.name not in braked]
+    waiting.sort(key=lambda item: (last_hunt(item[1].name), -(demand.get(item[1].name) or 0), item[1].name))
+    rows: list[dict] = []
+    failures = 0
+    while waiting:
+        started = NOW()
+        stop = _cap(config) or (f"no hunt starts more than {HUNT_WINDOW} after the slot" if started - now > HUNT_WINDOW else "")
+        stop = stop or quota.decide(config, started)["reason"]
+        if stop:
+            return rows, stop
+        entry, repository = waiting.pop(0)
+        hunt_id = f"{run_id}-h{len(rows) + 1}"
+        row = _run_repo(config, entry, repository, hunt_id, False, lenses.HUNT, started)
+        earned = brake.trigger(store.read_runs(config, repository.name, limit=1000000), brake.last_brake(config, repository.name))
+        brake_failure = _brake_after(config, repository, hunt_id, started)
+        if brake_failure:
+            row["brake_error"] = brake_failure
+        rows.append(row)
+        failures = failures + 1 if row["outcome"] == "failed" else 0
+        if failures >= HUNT_FAILURES:
+            return rows, f"{failures} hunts in a row could not run: {row['reason'][:200]}"
+        # Back of the line for another file, unless this hunt never reached Codex, failed, or braked the repository.
+        if row["codex_calls"] and row["outcome"] != "failed" and not earned:
+            waiting.append((entry, repository))
+    return rows, "no repository has a file due for a hunt"
+
+
 def _pass(config: Config, selected: list, run_id: str, now: datetime, repo: str | None, lens: str | None, dry_run: bool, no_pr: bool) -> list[dict]:
     settings = config.improve
     if settings is None:
@@ -1312,14 +1386,8 @@ def _pass(config: Config, selected: list, run_id: str, now: datetime, repo: str 
             row = _outcome(config, run_id, repository.name, now, "failed" if failure else "skipped", reason, board["lens"])
         else:
             row = _run_repo(config, entry, repository, run_id, no_pr, board["lens"], now)
-        trigger = brake.trigger(store.read_runs(config, repository.name, limit=1000000), brake.last_brake(config, repository.name))
-        if trigger and not no_pr and not disabled and not attempted_brake:
-            try:
-                result = brake.apply(config, repository.name, trigger, run_id, now)
-                if not result["ok"]:
-                    brake_failure = result["reason"]
-            except Exception as error:
-                brake_failure = str(error)
+        if not no_pr and not disabled and not attempted_brake:
+            brake_failure = _brake_after(config, repository, run_id, now) or brake_failure
         if brake_failure:
             row["brake_error"] = brake_failure
         rows.append({**board, **row})
@@ -1330,7 +1398,7 @@ def run(config: Config, *, repo: str | None = None, dry_run: bool = False, no_pr
     """Preview cadence without writes, or run due repositories under a serial lock."""
     if dry_run and no_pr:
         raise ImproveError("--dry-run and --no-pr cannot be combined")
-    if lens is not None and (repo is None or lens not in lenses.NAMES):
+    if lens is not None and (repo is None or lens not in (*lenses.NAMES, lenses.HUNT)):
         raise ImproveError("--lens requires --repo and a known lens")
     selected = _selected(config, repo)
     settings = config.improve
@@ -1339,8 +1407,11 @@ def run(config: Config, *, repo: str | None = None, dry_run: bool = False, no_pr
         {"max_codex_calls_per_day": settings.max_codex_calls_per_day, "max_review_cost_usd_per_day": settings.max_review_cost_usd_per_day} if settings else {}
     )
     run_id = now.strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
+    hunt: dict = {}
     if dry_run:
         rows = _pass(config, selected, run_id, now, repo, lens, True, no_pr)
+        if settings and settings.quota_target_percent and repo is None:
+            hunt = quota.decide(config, now, record=False)
     else:
         with _termination_signal(), _lock(config):
             store.initialize(config)
@@ -1349,6 +1420,11 @@ def run(config: Config, *, repo: str | None = None, dry_run: bool = False, no_pr
                 rows = [_outcome(config, run_id, "slot", now, "skipped", f"slot {when} missed by {late} min (Mac asleep)")]
             else:
                 rows = _pass(config, selected, run_id, now, repo, lens, False, no_pr)
+                if repo is None and not no_pr:
+                    hunted, stopped = _hunts(config, selected, run_id, now, {row["repo"]: row.get("D") or 0 for row in rows})
+                    rows += hunted
+                    if stopped:
+                        hunt = {**(quota.last(config) or {}), "hunts": len(hunted), "stopped": stopped}
     return {
         "rows": rows,
         "ok": all(row["outcome"] != "failed" and not row.get("brake_error") for row in rows),
@@ -1356,5 +1432,6 @@ def run(config: Config, *, repo: str | None = None, dry_run: bool = False, no_pr
         "caps": caps,
         "dry_run": dry_run,
         "no_pr": no_pr,
+        "hunt": hunt,
         "next": "metalm-ops improve run --no-pr" if dry_run else "metalm-ops improve status",
     }

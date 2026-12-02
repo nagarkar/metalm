@@ -267,6 +267,7 @@ def test_prompts_inventory_and_json(capsys):
     board = json.loads(capsys.readouterr().out)
     # #84 adds a verifier and a new proposer prompt version.
     expected = {
+        "hunt_v1.md",
         "propose_v1.md",
         "propose_v2.md",
         "propose_v3.md",

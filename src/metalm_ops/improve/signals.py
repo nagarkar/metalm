@@ -62,6 +62,7 @@ EXPLAINED = {
     "slow-tests": "a test takes long enough to slow every run of the suite",
     "perf": "a loop pattern ruff's performance rules (PERF) flag as needlessly slow",
     "io-in-loop": "a database, network or subprocess call runs once per loop iteration instead of once in all",
+    "bug-hunt": "this file is due for a careful read: recently changed files come first, then long ones",
 }
 SIGNALS = ("churn", "size", "complexity", "coupling", "duplication", "security", "docs", "untested", "slow-tests")
 LENSES = {
@@ -80,6 +81,7 @@ LENSES = {
     "perf": ("performance",),
     "io-in-loop": ("performance",),
     "frontend-churn": ("frontend-robustness", "ui"),
+    "bug-hunt": ("bugs",),
 }
 # How much fixing a finding is worth, per signal, before its distance over threshold; picks the lens.
 WEIGHT = {
@@ -117,6 +119,7 @@ RUFF_SELECT = "C901,PLR0911,PLR0912,PLR0913,PLR0915,PERF101,PERF102,PERF203,S,D1
 # Security codes that flag ordinary tooling (asserts, subprocess with fixed arguments, random), not risk.
 RUFF_IGNORE = "S101,S311,S404,S603,S607"
 SKIPPED_PARTS = {"tests", "test", "docs", ".venv", "venv", "node_modules", "migrations", "generated", "build", "dist"}
+HUNT_LINES = 40  # shorter files hold too little logic to start a bug hunt from
 MAX_TARGET_FILES = 4
 MAX_TEST_FILES = 2  # tests named after the module first
 
@@ -937,6 +940,18 @@ def candidates(report: dict, lens: str, *, avoid: set[str] = frozenset(), seed: 
 
     # Measured findings in recently changed files first; a bare "this file was busy" finding only when nothing measured fits.
     return sorted(pool, key=lambda item: (item["signal"] == "churn", item["path"] not in churned, -excess(item), _shuffle(seed, item["fingerprint"])))
+
+
+def hunt_targets(root: Path, report: dict, *, avoid: set[str] = frozenset()) -> list[dict]:
+    """Where a bug hunt starts reading: recently changed files first, then the longest; files hunted lately are left out."""
+    churned = set(report.get("churned", []))
+    found = []
+    for path in report.get("tested_by", {}):
+        lines = len(_parse(root, path)[0].splitlines())
+        if lines >= HUNT_LINES:
+            detail = f"{lines} lines" + (", changed in the last two weeks" if path in churned else "")
+            found.append(finding("bug-hunt", path, 1, lines, "lines", lines, HUNT_LINES, detail, "module"))
+    return sorted((item for item in found if item["fingerprint"] not in avoid), key=lambda item: (item["path"] not in churned, -item["value"], item["path"]))
 
 
 def severity(item: dict, churned: set[str]) -> float:

@@ -102,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         if (group, verb) == ("improve", "labels"):
             leaf.add_argument("--dry-run", action="store_true", help="preview label definitions without changing GitHub")
         if (group, verb) == ("improve", "run"):
-            leaf.add_argument("--lens", help="force one lens (requires --repo)")
+            leaf.add_argument("--lens", help="force one lens (requires --repo); `bugs` is one bug hunt, whatever the quota pace")
             preview = leaf.add_mutually_exclusive_group()
             preview.add_argument("--dry-run", action="store_true", help="preview skips and caps; call no model and write nothing")
             preview.add_argument("--no-pr", action="store_true", help="run the proposer and gates, then discard; no commit or PR")
@@ -225,6 +225,11 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
                 lines.append("brake failed: " + row["brake_error"])
             if row.get("gates"):
                 lines.append("gates: " + ", ".join(f"{name}={value}" for name, value in row["gates"].items()))
+        hunt = board.get("hunt")
+        if hunt:
+            reading = "quota not read" if hunt.get("used") is None else f"{hunt['used']:g}% of the week used, {hunt['allowed']:g}% planned by now"
+            done = f"; {hunt['hunts']} hunts this slot, stopped: {hunt['stopped']}" if "stopped" in hunt else f"; {hunt.get('reason') or 'a hunt may run'}"
+            lines.append(f"bug hunts: target {hunt.get('target', '?')}% of the weekly Codex quota; {reading}{done}")
         usage = board.get("usage", {})
         if usage:
             lines.append(f"usage: {usage.get('calls', usage.get('codex_calls', 0))} calls; review cost ${usage.get('review_cost_usd', 0):.2f}")

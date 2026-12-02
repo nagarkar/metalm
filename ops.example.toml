@@ -52,6 +52,7 @@ max_codex_calls_per_day = 20
 claude_bin = "~/.local/bin/claude"
 review_model = "claude-opus-5-5"
 max_review_cost_usd_per_day = 2.00
+quota_target_percent = 0         # bug hunts run until this share of the weekly Codex quota is used, spread over the week; 0 (default) = no hunts
 propose_timeout_min = 20
 review_timeout_min = 8
 ci_timeout_min = 15
@@ -64,7 +65,7 @@ test = "{venv}/bin/pytest -q"  # {venv} is the repo's .venv; {worktree} is the i
 merge = "merge"                # merge | squash | rebase
 exclude = []                   # additional fnmatch-style globs
 # thresholds = {size_lines = 600, function_lines = 80}   # override metalm_ops.improve.signals.THRESHOLDS for this repo
-# Optional subset; omit for every applicable lens. An empty list disables all lenses.
+# Optional subset; omit for every applicable lens and bug hunts ("bugs"). An empty list disables all lenses.
 lenses = ["readability", "documentation", "duplication", "tests", "backend-robustness", "frontend-robustness", "ui", "performance", "drift"]
 # deploy = "launchctl kickstart -k gui/$(id -u)/com.example.computerlm.serve"
 

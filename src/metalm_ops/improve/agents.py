@@ -87,8 +87,8 @@ def call(config: Config, *, run_id: str, repo: str, role: str, worktree: Path, d
     assert settings is not None
     proposer = role == "propose"
     declared = front_matter(template)
-    # A proposer prompt names its schema and mode; a single-shot prompt runs read-only and makes no edits itself.
-    oneshot = proposer and declared.get("mode") == "oneshot"
+    # A proposer prompt names its schema and mode; single-shot and exploring prompts run read-only and return their edits.
+    read_only = proposer and declared.get("mode") in {"oneshot", "explore"}
     default = "proposal.schema.json" if proposer else "verify.schema.json" if role == "verify" else "verdict.schema.json"
     schema_path = ROOT / "schemas" / declared.get("output_schema", default)
     schema_text = schema_path.read_text()
@@ -136,7 +136,7 @@ def call(config: Config, *, run_id: str, repo: str, role: str, worktree: Path, d
             "-C",
             str(worktree),
             "-s",
-            "read-only" if oneshot else "workspace-write",
+            "read-only" if read_only else "workspace-write",
             "-",
         ]
         timeout = settings.propose_timeout_min * 60

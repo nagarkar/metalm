@@ -96,13 +96,19 @@ def plan(config: Config, selected: ImproveRepo, repository: Repo, now: datetime,
     overdue = [name for name in applicable if name not in latest or now - latest[name] >= timedelta(days=7)]
     score = demand(changes, now, settings.decay)
     target = min(len(settings.slots), math.ceil(score / settings.lines_per_run))
-    today = sum(row["outcome"] != "skipped" and datetime.fromisoformat(row["finished"]).astimezone(now.tzinfo).date() == now.date() for row in rows)
+    # A bug hunt is paced by the Codex quota, not by activity: it never uses up a lens run.
+    today = sum(
+        row["outcome"] != "skipped"
+        and row.get("category") != lenses.HUNT
+        and datetime.fromisoformat(row["finished"]).astimezone(now.tzinfo).date() == now.date()
+        for row in rows
+    )
     chosen = forced_lens or lenses.choose(applicable, rows)
     due = bool(applicable and (overdue or today < target))
     reason = (
         "overdue lens: " + ", ".join(overdue) if overdue else (f"activity demand: {today} of {target} runs today" if today < target else "cadence satisfied")
     )
-    if chosen not in applicable:
+    if chosen not in applicable and not (chosen == lenses.HUNT and lenses.hunts(selected)):
         due, reason = False, "no applicable lens" if chosen is None else f"lens {chosen} is not applicable"
     oldest = min((latest.get(name, datetime.min.replace(tzinfo=timezone.utc)) for name in overdue), default=now)
     return {

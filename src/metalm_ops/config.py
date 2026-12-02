@@ -82,6 +82,7 @@ class Improve:
     claude_bin: str = "~/.local/bin/claude"
     review_model: str = "claude-opus-5-5"
     max_review_cost_usd_per_day: float = 2.00
+    quota_target_percent: float = 0.0  # share of the weekly Codex quota bug hunts may bring total use to; 0 = no hunts
     propose_timeout_min: int = 20
     review_timeout_min: int = 8
     ci_timeout_min: int = 15
@@ -142,6 +143,7 @@ KNOWN["improve"] = {
     "claude_bin": str,
     "review_model": str,
     "max_review_cost_usd_per_day": float,
+    "quota_target_percent": float,
     "propose_timeout_min": int,
     "review_timeout_min": int,
     "ci_timeout_min": int,
@@ -259,6 +261,8 @@ def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
         raise ConfigError("improve.decay: expected seven finite numbers between 0 and 1")
     if settings.get("lines_per_run", 400) < 1:
         raise ConfigError("improve.lines_per_run: must be positive")
+    if settings.get("quota_target_percent", 0) > 100:
+        raise ConfigError("improve.quota_target_percent: expected 0 to 100")
     settings = {**settings, "slots": tuple(slots), "decay": tuple(float(value) for value in decay)}
     configured = {repository.name: repository for repository in repositories}
     selected: list[ImproveRepo] = []
@@ -288,11 +292,11 @@ def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
             row["test"].format(venv="venv", worktree="worktree")
         except (KeyError, ValueError, IndexError, AttributeError) as error:
             raise ConfigError(f"{location}.test: use only {{venv}} and {{worktree}} placeholders") from error
-        from metalm_ops.improve.lenses import NAMES
+        from metalm_ops.improve.lenses import HUNT, NAMES
 
         chosen = row.get("lenses")
-        if chosen is not None and any(not isinstance(name, str) or name not in NAMES for name in chosen):
-            raise ConfigError(f"{location}.lenses: unknown lens; expected {', '.join(NAMES)}")
+        if chosen is not None and any(not isinstance(name, str) or name not in (*NAMES, HUNT) for name in chosen):
+            raise ConfigError(f"{location}.lenses: unknown lens; expected {', '.join((*NAMES, HUNT))}")
         if chosen is not None and len(set(chosen)) != len(chosen):
             raise ConfigError(f"{location}.lenses: duplicate lens")
         from metalm_ops.improve.signals import THRESHOLDS

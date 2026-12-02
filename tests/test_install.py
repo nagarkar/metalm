@@ -49,6 +49,7 @@ def test_install_rerun_and_uninstall_restore_the_owner_file(home: Path) -> None:
     assert os.readlink(home / ".claude/metalm") == str(ROOT)
     assert os.readlink(home / ".claude/skills/metalm-setup") == str(ROOT / "skills/metalm-setup")
     assert os.readlink(home / ".local/bin/superlm-notify") == str(ROOT / "bin/superlm-notify")
+    assert os.readlink(home / ".local/bin/lm-sync") == str(ROOT / "bin/lm-sync")
     assert [p.name for p in (home / ".claude").glob("CLAUDE.md.bak.*")]
 
     before = snapshot(home)
@@ -60,7 +61,7 @@ def test_install_rerun_and_uninstall_restore_the_owner_file(home: Path) -> None:
     removed = install(home, "--uninstall")
     assert removed.returncode == 0, removed.stderr
     assert (home / ".claude/CLAUDE.md").read_text() == OWNER_TEXT
-    assert not (home / ".claude/metalm").exists() and not (home / ".local/bin/superlm-notify").exists()
+    assert not (home / ".claude/metalm").exists() and not list((home / ".local/bin").iterdir())
 
 
 def test_dry_run_writes_nothing(home: Path) -> None:

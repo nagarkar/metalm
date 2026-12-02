@@ -32,6 +32,7 @@ class Backup:
     keep_weekly: int = 4
     keep_monthly: int = 12
     check_subset: str = "5%"
+    then: tuple[str, ...] = ()  # launch agents started one after another when the backup ends
 
     @property
     def restic_repo(self) -> str:
@@ -123,6 +124,7 @@ KNOWN = {
         "keep_weekly": int,
         "keep_monthly": int,
         "check_subset": str,
+        "then": list,
     },
     "database": {"repo": str, "name": str, "path": str},
     "repo": {"name": str, "path": str, "github": str, "ports": list, "agents": list},
@@ -194,7 +196,10 @@ def parse(data: dict) -> Config:
     _check("backup", raw_backup, KNOWN["backup"])
     if not re.fullmatch(r"\d{1,2}%", raw_backup.get("check_subset", "5%")):
         raise ConfigError('backup.check_subset: expected a percentage such as "5%"')
-    backup = Backup(**{**raw_backup, "local_dir": _path(raw_backup["local_dir"])})
+    then = raw_backup.get("then", [])
+    if not all(isinstance(label, str) and LABEL_RE.match(label) for label in then) or len(set(then)) != len(then):
+        raise ConfigError("backup.then: expected launch agent labels, each once")
+    backup = Backup(**{**raw_backup, "local_dir": _path(raw_backup["local_dir"]), "then": tuple(then)})
     if backup.keep_local < 1:
         raise ConfigError("backup.keep_local: must be at least 1")
 

@@ -31,13 +31,19 @@ class Outcome:
 
 
 def _state(label: str) -> tuple[bool, int, int] | None:
-    """(running, how often launchd has run it, last exit code), or None when it is not loaded."""
+    """(running, how often launchd has run it, last exit code), or None when it is not loaded.
+
+    A job just started is for a moment neither "running" nor "not running"
+    (launchd says "xpcproxy" or "spawn scheduled"), with its run already
+    counted; only "not running" means it has ended.
+    """
     code, out = status._run(["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"])
     if code != 0:
         return None
     runs = re.search(r"^\s*runs = (\d+)", out, re.MULTILINE)
     last = re.search(r"^\s*last exit code = (-?\d+)", out, re.MULTILINE)
-    return bool(re.search(r"^\s*state = running", out, re.MULTILINE)), int(runs.group(1)) if runs else 0, int(last.group(1)) if last else 0
+    state = re.search(r"^\s*state = (.+)$", out, re.MULTILINE)  # the first one: the agent's own
+    return state is not None and state.group(1).strip() != "not running", int(runs.group(1)) if runs else 0, int(last.group(1)) if last else 0
 
 
 def run(cfg: Config, *, sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> list[Outcome]:

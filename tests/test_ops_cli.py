@@ -159,7 +159,7 @@ def stand_in(tmp_path, fail: set[str], sleep_in: str = "") -> tuple[Path, dict]:
 def test_nightly_clean_run_is_silent(tmp_path):
     repo, env = stand_in(tmp_path, set())
     subprocess.run(["/bin/bash", str(repo / "scripts" / "nightly-backup.sh")], env=env, check=True)
-    assert (tmp_path / "calls").read_text().splitlines() == ["doctor", "backup run", "backup offsite", "status --alert"]
+    assert (tmp_path / "calls").read_text().splitlines() == ["doctor", "backup run", "backup offsite", "status --alert", "chain"]
     assert not (tmp_path / "alerts").exists()
     assert len(list((tmp_path / "home" / ".local" / "state" / "metalm" / "ops" / "logs").glob("backup-*.log"))) == 1
 
@@ -167,9 +167,16 @@ def test_nightly_clean_run_is_silent(tmp_path):
 def test_nightly_failures_named_once_rest_still_run(tmp_path):
     repo, env = stand_in(tmp_path, {"doctor", "backup offsite"})
     subprocess.run(["/bin/bash", str(repo / "scripts" / "nightly-backup.sh")], env=env, check=True)
-    assert len((tmp_path / "calls").read_text().splitlines()) == 4
+    assert len((tmp_path / "calls").read_text().splitlines()) == 5
     alerts = (tmp_path / "alerts").read_text().splitlines()
     assert len(alerts) == 1 and "failed: doctor, off-site." in alerts[0]
+
+
+def test_nightly_backup_alert_goes_out_before_the_other_jobs(tmp_path):
+    repo, env = stand_in(tmp_path, {"backup run", "chain"})
+    subprocess.run(["/bin/bash", str(repo / "scripts" / "nightly-backup.sh")], env=env, check=True)
+    alerts = (tmp_path / "alerts").read_text().splitlines()
+    assert ["local copies." in alerts[0], "jobs after the backup." in alerts[1], len(alerts)] == [True, True, 2]
 
 
 def test_nightly_killed_run_says_so(tmp_path):

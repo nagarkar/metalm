@@ -41,6 +41,14 @@ def install_command(cfg: Config, job: str) -> str:
     return f"mkdir -p {cfg.state_dir / 'logs'} && {launcher} schedule print {job} > {dest} && launchctl bootstrap gui/$(id -u) {dest}"
 
 
+def has_own_time(plist: Path) -> bool:
+    """Whether an installed plist starts itself on a schedule."""
+    if not plist.exists():
+        return False
+    with plist.open("rb") as fh:
+        return not {"StartCalendarInterval", "StartInterval"}.isdisjoint(plistlib.load(fh))
+
+
 def start_time(plist: Path) -> tuple[int, int] | None:
     """(hour, minute) from an installed plist's StartCalendarInterval, or None."""
     if not plist.exists():

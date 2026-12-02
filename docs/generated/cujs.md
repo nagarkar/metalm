@@ -12,6 +12,10 @@ Each journey is proven by the test named beside it.
 
 - The owner runs install.sh: the global CLAUDE.md gains the metalm block with a backup, a rerun changes nothing, and --uninstall restores it. (`tests/test_install.py::test_install_rerun_and_uninstall_restore_the_owner_file`)
 
+## `tests/test_ops_chain.py`
+
+- The nightly backup ends and the owner's other nightly jobs (`metalm_ops.chain.run`) run one after another, in the order of ops.toml `[backup] then`. (`tests/test_ops_chain.py::test_each_job_waits_for_the_one_before`)
+
 ## `tests/test_ops_improve.py`
 
 - The nightly job calls the improve.run API, proposes one change through Codex, and merges only after both Claude reviewers approve and gates and CI pass (`tests/test_ops_improve.py::test_two_approvals_and_green_ci_merge_with_provenance`)

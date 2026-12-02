@@ -32,6 +32,12 @@ metalm_ops: backs up every *lm repo's databases and shows one health page for al
 
 Local backups: a verified SQLite copy of every listed database, one folder per run.
 
+## `metalm_ops.chain`
+
+`src/metalm_ops/chain.py`
+
+The jobs that follow the nightly backup: `[backup] then` in ops.toml, started one after another.
+
 ## `metalm_ops.cli`
 
 `src/metalm_ops/cli.py`

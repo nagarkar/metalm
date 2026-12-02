@@ -1,6 +1,8 @@
 #!/bin/bash
 # Nightly backup (launchd, 03:30; the hour lives only in the plist that `metalm-ops schedule print backup` writes).
-# Steps: doctor, local copies, B2 off-site, status with alert. Every step is attempted (no set -e);
+# Steps: doctor, local copies, B2 off-site, status with alert, then the Mac's other nightly jobs, one after
+# another (`metalm-ops chain`, ops.toml [backup] then). Every step is attempted (no set -e);
+# the backup's own alert goes out before the other jobs start, which can take an hour or more.
 # a clean run is silent; any failure sends one SuperLM banner naming the failed steps (guidelines/scheduling.md).
 # METALM_NOTIFY_CMD points the alert at a stub (tests); nothing else is overridable.
 if [ -z "$METALM_CAFFEINATED" ]; then
@@ -27,8 +29,7 @@ step() {  # step <name> <command...>: run, log the exit code, remember a failure
   return 0
 }
 
-on_exit() {
-  if [ "$FINISHED" -ne 1 ]; then FAILED+=("the run itself"); fi
+report() {  # one banner for what failed since the last report
   if [ "${#FAILED[@]}" -gt 0 ]; then
     local body="failed: $(IFS=,; echo "${FAILED[*]}" | sed 's/,/, /g'). Log: $LOG"
     if [ -x "$NOTIFY" ]; then
@@ -37,6 +38,12 @@ on_exit() {
       echo "cannot alert: $NOTIFY is missing; $body" >>"$LOG"
     fi
   fi
+  FAILED=()
+}
+
+on_exit() {
+  if [ "$FINISHED" -ne 1 ]; then FAILED+=("the run itself"); fi
+  report
   # Logs older than 30 days go; one file per run.
   find "$LOGDIR" -name 'backup-*.log' -mtime +30 -delete 2>/dev/null
 }
@@ -46,4 +53,6 @@ step doctor "$OPS" doctor
 step "local copies" "$OPS" backup run
 step "off-site" "$OPS" backup offsite
 step status "$OPS" status --alert
+report
+step "jobs after the backup" "$OPS" chain
 FINISHED=1

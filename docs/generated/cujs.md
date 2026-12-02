@@ -12,6 +12,10 @@ Each journey is proven by the test named beside it.
 
 - The owner runs install.sh: the global CLAUDE.md gains the metalm block with a backup, a rerun changes nothing, and --uninstall restores it. (`tests/test_install.py::test_install_rerun_and_uninstall_restore_the_owner_file`)
 
+## `tests/test_lm_sync.py`
+
+- The owner sits down at a Mac and runs lm-sync: missing repos are cloned, the rest move to what the other Mac pushed, and a rerun changes nothing. (`tests/test_lm_sync.py::test_sync_clones_missing_repos_and_fast_forwards_the_rest`)
+
 ## `tests/test_ops_improve.py`
 
 - The nightly job calls the improve.run API, proposes one change through Codex, and merges only after both Claude reviewers approve and gates and CI pass (`tests/test_ops_improve.py::test_two_approvals_and_green_ci_merge_with_provenance`)

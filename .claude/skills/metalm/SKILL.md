@@ -12,6 +12,7 @@ A change here reaches every repo that imports `guidelines/index.md` on its next 
 - `metalm-gendocs [--dry-run]`: regenerates `docs/generated/`; the pre-commit hook other repos pin. Try it in another repo: `pre-commit try-repo <metalm checkout> metalm-gendocs --all-files` (sees committed files only).
 - `./install.sh [--dry-run|--uninstall]`: links metalm and its skills into `~/.claude`, writes the managed block in `~/.claude/CLAUDE.md`, builds the notifier. Tested against a throwaway home in `tests/test_install.py`; by hand: `CLAUDE_CONFIG_DIR=$(mktemp -d) ./install.sh`.
 - `tools/check-caps.sh`: fails when a guideline is over its cap (the "Hard caps" line in `guidelines/design.md`). A pre-commit hook.
+- `lm-sync [--dry-run] [--json] [--root FOLDER]`: run before starting work on a Mac (`guidelines/operations.md#two-macs`). Clones missing `*lm` repos, fast-forwards the rest, lists uncommitted and unpushed work; never overwrites, pushes or deletes. Exit 1 when a repo failed or GitHub could not be listed. `install.sh` links it into `~/.local/bin`; code in `tools/lm_sync.py`, standard library only.
 - `superlm-notify --repo <repo> [--title T] --body <message>`: one macOS banner under the SuperLM name.
 - `tools/notifier/make_brand.py --app <repo>`: an app's icons and wordmarks into `brand/<repo>/` (needs the `brand` extra: Pillow).
 - `docs/repos.md`: which repos import metalm and how each last checked out; `metalm-setup` phase 8 writes it.

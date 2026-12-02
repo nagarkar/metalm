@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# lm-sync: bring every *lm checkout on this Mac level with GitHub (tools/lm_sync.py says how).
+#   lm-sync [--dry-run] [--json] [--root FOLDER]
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
+exec python3 "$HERE/../tools/lm_sync.py" "$@"

@@ -73,6 +73,17 @@ Scope: served apps on this Mac, their servers and launch agents, and checking pa
 - Browser-opening logins (OAuth) run via Bash, never MCP, and only on the owner's request in chat; say a browser will open first; long timeout (≥5 min). Only the `login` verb opens a browser; every other verb stops with "run <login>" when auth lapses.
 - Run heavy installs sequentially (parallel installs exhausted vnodes).
 
+## Two Macs
+The owner works on the same repos from more than one Mac. GitHub is the only mirror between them.
+- Each Mac has its own clone of every repo. Never put a checkout in a synced folder (iCloud, Dropbox) or on a network share: both corrupt git and SQLite.
+- Before starting work on a Mac, run `lm-sync`. It clones missing `*lm` repos, fast-forwards clean checkouts on the default branch, and lists work that is only on this Mac. `--dry-run` writes nothing.
+- It updates files, not running processes: restart a served app whose code moved (`#launch-agents`), and reinstall a venv it names.
+- A branch belongs to the Mac that made it; only that Mac commits to it. Name it `<mac>/<topic>`, with a short name per Mac. A branch the harness named (`claude/…`) belongs to the Mac its session ran on.
+- To carry on from the other Mac: commit and push, run `lm-sync` there, and start a new branch from the pushed one. The old branch takes no more commits.
+- One Mac is the live Mac: the one whose metalm checkout has `ops.toml`. Only it runs launch agents, scheduled jobs, backups and auto-improve, and only it opens the live databases. On any other Mac use test data and sandbox servers, and print no launch agent to install.
+- Moving a live job: the owner unloads it on the old Mac, its data moves, then the owner loads it on the new one. Never both at once.
+- `.venv`, `.env`, tokens and `settings.local.json` are per Mac; git does not carry them. Committed files name no home folder: use `~` or a setting.
+
 ## Credentials
 - Each repo has its own OAuth client and token in its gitignored `.env` / `.config/` (token file mode 600); never reuse another repo's client or token.
 - Minimal scopes (e.g. `gmail.modify`; Sheets `drive.file` so only self-created files are visible).

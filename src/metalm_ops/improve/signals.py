@@ -962,7 +962,8 @@ def severity(item: dict, churned: set[str]) -> float:
 
 def pick(report: dict, available: tuple[str, ...], latest: dict, now: datetime, *, avoid: set[str] = frozenset(), seed: str = ""):
     """(lens, its candidates, overdue lenses with nothing measured). Overdue lenses keep the weekly floor;
-    among them, and otherwise among all lenses, the one whose best finding is worth most wins."""
+    among them, and otherwise among all lenses, the one whose best finding is worth most wins; ties go to the
+    longest unrun."""
     churned = set(report.get("churned", []))
     floor = datetime.min.replace(tzinfo=timezone.utc)
     pools = {name: candidates(report, name, avoid=avoid, seed=seed) for name in available}
@@ -970,7 +971,7 @@ def pick(report: dict, available: tuple[str, ...], latest: dict, now: datetime, 
     empty = [name for name in overdue if not pools[name]]
     for group in ([name for name in overdue if pools[name]], [name for name in available if pools[name]]):
         if group:
-            chosen = max(group, key=lambda name: (severity(pools[name][0], churned), -available.index(name)))
+            chosen = min(group, key=lambda name: (-severity(pools[name][0], churned), latest.get(name, floor), available.index(name)))
             return chosen, pools[chosen], empty
     oldest = min(available, key=lambda name: (latest.get(name, floor), available.index(name)), default=None)
     return oldest, [], [name for name in empty if name != oldest]

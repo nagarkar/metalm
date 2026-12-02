@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -120,6 +121,59 @@ def test_failed_refresh_keeps_last_page(tmp_path):
         assert state.status == STATUS
     finally:
         httpd.shutdown()
+
+
+def test_overlapping_refreshes_share_collection(tmp_path, monkeypatch):
+    started, finish, waiting = threading.Event(), threading.Event(), threading.Event()
+    calls, saved = [], []
+
+    class ObservedLock:
+        """A real lock that reports contention without relying on sleeps."""
+
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def acquire(self, blocking=True):
+            if self.lock.acquire(blocking=False):
+                return True
+            waiting.set()
+            return self.lock.acquire() if blocking else False
+
+        def release(self):
+            self.lock.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *args):
+            self.release()
+
+    def collect(cfg):
+        calls.append(cfg)
+        started.set()
+        assert finish.wait(5)
+        return STATUS
+
+    state = server.State(make_cfg(tmp_path, databases=[]), collect)
+    state.lock = ObservedLock()
+    monkeypatch.setattr(server.status_mod, "save", lambda cfg, result: saved.append(result))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(state.refresh)
+        try:
+            assert started.wait(5)
+            second = pool.submit(state.refresh)
+            assert waiting.wait(5)
+        finally:
+            finish.set()
+        first.result(timeout=5)
+        second.result(timeout=5)
+
+    assert calls == [state.cfg]
+    assert saved == [STATUS] and state.status == STATUS
+    state.refresh()
+    assert calls == [state.cfg, state.cfg]
+    assert saved == [STATUS, STATUS]
 
 
 def test_page_has_refresh_button(live):

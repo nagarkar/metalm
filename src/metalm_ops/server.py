@@ -140,10 +140,15 @@ class State:
 
     def refresh(self) -> None:
         """Collect now; a second caller waits for the run in progress instead of starting another."""
-        with self.lock:
+        if not self.lock.acquire(blocking=False):
+            with self.lock:
+                return
+        try:
             result = self.collect(self.cfg)
             status_mod.save(self.cfg, result)
             self.status = result
+        finally:
+            self.lock.release()
 
 
 def make_handler(state: State) -> type[BaseHTTPRequestHandler]:

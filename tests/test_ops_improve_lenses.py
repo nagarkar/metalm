@@ -437,3 +437,15 @@ def test_closed_description_states_why(world):
     assert execute(world)["outcome"] == "rejected"
     final = world.edited_bodies[-1]
     assert "Blocking: Renames a term. *Resolution:* Keep the old name." in final and "**Outcome:** closed:" in final
+
+
+def test_a_slot_run_works_the_lens_with_the_worthiest_finding_not_the_longest_unrun(world, monkeypatch):
+    """#97's choice must reach slot runs: readability is first in rotation but has nothing measured."""
+    finding = {**world.report["findings"][0], "signal": "security", "lenses": ["backend-robustness"]}
+    minor = {**finding, "signal": "docs", "lenses": ["documentation"], "fingerprint": "docs:src/sample/__init__.py:add"}
+    world.report = {**world.report, "findings": [minor, finding]}
+    world.proposal = {**world.proposal, "lens": "backend-robustness", "category": "backend-robustness"}
+    row = run.run(world.config)["rows"][0]
+    assert (row["lens"], row["outcome"]) == ("backend-robustness", "merged"), row["reason"]
+    done = {item["category"] for item in world.ledger("run") if "no measured finding" in item["reason"]}
+    assert "readability" in done and "documentation" not in done

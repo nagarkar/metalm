@@ -1385,7 +1385,8 @@ def _pass(config: Config, selected: list, run_id: str, now: datetime, repo: str 
         if reason:
             row = _outcome(config, run_id, repository.name, now, "failed" if failure else "skipped", reason, board["lens"])
         else:
-            row = _run_repo(config, entry, repository, run_id, no_pr, board["lens"], now)
+            # Only a lens the caller forced is passed on: the board's is the rotation's guess, made before anything was measured.
+            row = _run_repo(config, entry, repository, run_id, no_pr, lens, now)
         if not no_pr and not disabled and not attempted_brake:
             brake_failure = _brake_after(config, repository, run_id, now) or brake_failure
         if brake_failure:

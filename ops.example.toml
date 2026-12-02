@@ -14,6 +14,7 @@ keep_daily = 7                   # (owner) B2 retention: 7 daily, 4 weekly, 12 m
 keep_weekly = 4
 keep_monthly = 12
 check_subset = "5%"              # (owner) weekly restic check reads this share of the data
+then = []                        # launch agents with no hour of their own, started in this order when the backup ends; longest last
 
 [[database]]
 repo = "examplelm"

@@ -12,6 +12,7 @@ A change here reaches every repo that imports `guidelines/index.md` on its next 
 - `metalm-gendocs [--dry-run]`: regenerates `docs/generated/`; the pre-commit hook other repos pin. Try it in another repo: `pre-commit try-repo <metalm checkout> metalm-gendocs --all-files` (sees committed files only).
 - `./install.sh [--dry-run|--uninstall]`: links metalm and its skills into `~/.claude`, writes the managed block in `~/.claude/CLAUDE.md`, builds the notifier. Tested against a throwaway home in `tests/test_install.py`; by hand: `CLAUDE_CONFIG_DIR=$(mktemp -d) ./install.sh`.
 - `tools/check-caps.sh`: fails when a guideline is over its cap (the "Hard caps" line in `guidelines/design.md`). A pre-commit hook.
+- `lm-sync [--dry-run] [--json] [--root FOLDER]`: run before starting work on a Mac (`guidelines/operations.md#two-macs`). Clones missing `*lm` repos, fast-forwards the rest, lists uncommitted and unpushed work; never overwrites, pushes or deletes. Exit 1 when a repo failed or GitHub could not be listed. `install.sh` links it into `~/.local/bin`; code in `tools/lm_sync.py`, standard library only.
 - `superlm-notify --repo <repo> [--title T] --body <message>`: one macOS banner under the SuperLM name.
 - `tools/notifier/make_brand.py --app <repo>`: an app's icons and wordmarks into `brand/<repo>/` (needs the `brand` extra: Pillow).
 - `docs/repos.md`: which repos import metalm and how each last checked out; `metalm-setup` phase 8 writes it.
@@ -51,7 +52,8 @@ A repo brakes after three judge-rejected PRs or five qualifying runs without a P
 Run artifacts are in `<state_dir>/improve/runs/<run_id>/<repo>/`; the run and call ledger is `<state_dir>/improve/runs.sqlite`. Global `state_dir` defaults to `~/.local/state/metalm/ops` in `~/.claude/metalm/ops.toml`.
 
 - `metalm-ops help [verb]`, `metalm-ops completion`.
-- `scripts/nightly-backup.sh`: the 03:30 job (doctor, backup run, backup offsite, status --alert); silent when clean.
+- `scripts/nightly-backup.sh`: the 03:30 job (doctor, backup run, backup offsite, status --alert, chain); silent when clean.
+- `metalm-ops chain [--dry-run]`: start the jobs that follow the backup, in the order of ops.toml `[backup] then`. A job joins by having no hour in its plist and its label in that list.
 
 Restore a database: stop its app's server (ask the owner to unload its agent), copy `<local_dir>/<stamp>/<repo>/<name>.sqlite` over the file, or for an older one `restic restore latest --target /tmp/restore` (or a snapshot id from `restic snapshots`) with the keychain values exported in your own terminal, then restart the agent.
 

@@ -14,7 +14,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from metalm_ops import backup, deploy, doctor, offsite, prompts, schedule, server, status
+from metalm_ops import backup, chain, deploy, doctor, offsite, prompts, schedule, server, status
 from metalm_ops.config import Config, ConfigError, load
 from metalm_ops.improve import run as improve
 
@@ -41,6 +41,10 @@ LEAVES = {
         "metalm-ops backup offsite --dry-run",
     ),
     ("backup", "init"): ("Create the restic repository in the B2 bucket; run once.", "metalm-ops backup init"),
+    ("chain", None): (
+        "Start the jobs that follow the backup (ops.toml [backup] then), one after another; --dry-run only lists them.",
+        "metalm-ops chain --dry-run",
+    ),
     ("status", None): ("Collect every check for every repo; --alert sends one SuperLM banner when any is red.", "metalm-ops status --json"),
     ("serve", None): ("Serve the dashboard on loopback until killed (the launch agent runs this).", "metalm-ops serve --port 8700"),
     ("deploy", None): (
@@ -81,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
             leaf = _leaf(groups[group], group, verb)
         _globals(leaf, default=argparse.SUPPRESS)  # accepted after the verb too
         leaf.set_defaults(leaf=(group, verb))
-        if group == "backup" and verb in {"run", "offsite"} or group == "deploy":
+        if group == "backup" and verb in {"run", "offsite"} or group in {"deploy", "chain"}:
             leaf.add_argument("--dry-run", action="store_true", help="say what would happen; write and send nothing")
         if (group, verb) == ("backup", "offsite"):
             leaf.add_argument("--check", action="store_true", help="run the restic subset check even if one ran this week")
@@ -262,6 +266,15 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
         lines = [f"overall: {result['level']}"] + [f"{r['level']:5} {r['name']}" for r in result["repos"]] + [f"red: {r}" for r in reds]
         _board(args, {**result, "red": reds, "next": f"open the dashboard (port {cfg.port})"}, lines)
         return 0
+    if leaf == ("chain", None):
+        if args.dry_run:
+            _board(args, {"then": list(cfg.backup.then), "next": "metalm-ops chain"}, list(cfg.backup.then) or ["no jobs follow the backup"])
+            return 0
+        done = chain.run(cfg)
+        bad = [row for row in done if not row.ok]
+        lines = [f"{'ok  ' if row.ok else 'FAIL'} {row.label}: {row.detail}" for row in done] or ["no jobs follow the backup"]
+        _board(args, {"ok": not bad, "jobs": [asdict(row) for row in done], "next": "metalm-ops doctor" if bad else "metalm-ops status"}, lines)
+        return 1 if bad else 0
     if leaf == ("serve", None):
         server.serve(cfg, args.port or cfg.port)
         return 0

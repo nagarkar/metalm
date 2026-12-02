@@ -81,7 +81,7 @@ def check(cfg: Config) -> list[Finding]:
     when = schedule.start_time(schedule.installed_path(cfg, "backup"))
     if when:
         _, sched = status._run(["/usr/bin/pmset", "-g", "sched"])
-        h, m = (when[0] * 60 + when[1] - 5) % 1440 // 60, (when[0] * 60 + when[1] - 5) % 60
+        h, m = divmod((when[0] * 60 + when[1] - 1) % 1440, 60)  # one minute before: a short sleep timer must not win the gap
         out.append(
             Finding(
                 "daily wake before backup",
@@ -90,6 +90,16 @@ def check(cfg: Config) -> list[Finding]:
                 f"sudo pmset repeat wakeorpoweron MTWRFSU {h:02d}:{m:02d}:00",
             )
         )
+    for follower in cfg.backup.then:
+        plist = Path("~/Library/LaunchAgents").expanduser() / f"{follower}.plist"
+        row = status.agent(follower)
+        out.append(
+            Finding(f"after the backup: {follower}", row.level != status.RED, row.detail, f"install its plist, then launchctl bootstrap gui/$(id -u) {plist}")
+        )
+        if row.level != status.RED and schedule.has_own_time(plist):
+            out.append(
+                Finding(f"after the backup: {follower} has no hour", False, "it would run twice a day", f"remove its schedule from {plist} and reload it")
+            )
     served = status.health(cfg.port)
     out.append(
         Finding("dashboard /health", served.level == status.GREEN, served.detail, f"launchctl kickstart -k gui/$(id -u)/{cfg.serve_label}", required=False)

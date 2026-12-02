@@ -11,7 +11,7 @@ from pathlib import Path
 
 from metalm_ops.config import NAME_RE, Config, Repo
 from metalm_ops.improve import process, store
-from metalm_ops.improve.lenses import PROPOSER_SKIP
+from metalm_ops.improve.lenses import HUNT, PROPOSER_SKIP
 from metalm_ops.schedule import CHECKOUT
 
 
@@ -139,7 +139,9 @@ def trigger(rows: list[dict], after: str | None = None) -> dict | None:
     eligible = [
         row
         for row in rows
-        if not row.get("reason", "").startswith(
+        # A hunt that found nothing says nothing about whether the repo's regular runs work, so it cannot break their streak.
+        if not (row.get("category") == HUNT and row["outcome"] == "skipped")
+        and not row.get("reason", "").startswith(
             (
                 "daily cap",
                 "daily Codex call cap",

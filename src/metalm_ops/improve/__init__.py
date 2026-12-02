@@ -9,8 +9,11 @@ Decisions:
 - The system never updates a live checkout unless it is clean and on main. (owner)
 - Configured daytime slots never wake the Mac; changed-line demand supplements a weekly floor for every applicable lens. (owner)
 - Three judge-rejected PRs or five qualifying runs without a PR publish a visible brake in metalm; only the owner can resume it through an unbrake PR. (owner)
+- Bug hunts spend the weekly Codex quota up to `[improve] quota_target_percent`, spread over the week; a bug counts only when its test fails on the original code and passes with the fix. (owner)
 
 Terms:
+- **bug hunt**: one Codex reading of a repository, from a file Python picked, that must return a fix and a test proving the bug.
+- **quota pace**: the share of the weekly Codex quota that may be used by now, the owner's own use included.
 - **improve run**: one serial pass over the opted-in repositories, with a durable row per repository.
 - **call ledger**: the provider, prompt hashes, duration, outcome and reported cost of every attempted agent call.
 """

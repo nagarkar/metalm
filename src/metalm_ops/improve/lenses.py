@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 NAMES = ("readability", "modularity", "documentation", "duplication", "tests", "backend-robustness", "frontend-robustness", "ui", "performance", "drift")
+HUNT = "bugs"  # paced by the weekly Codex quota (quota.py), so it is outside NAMES, the weekly floor and the rotation
 OLD_NAMES = {"refactor": "readability", "docs": "documentation", "duplicate": "duplication"}
 
 
@@ -38,7 +39,7 @@ def load(name: str) -> Lens:
     """Load the latest mission and its explicit behaviour/measurement boundaries."""
     from metalm_ops.improve.run import newest_prompt
 
-    if name not in NAMES:
+    if name not in (*NAMES, HUNT):
         raise ValueError(f"unknown lens: {name}")
     text = newest_prompt(name, folder="lenses").read_text()
     header = metadata(text)
@@ -57,6 +58,11 @@ def applicable(selected, tracked: list[str]) -> tuple[str, ...]:
         for path in tracked
     )
     return tuple(name for name in NAMES if (selected.lenses is None or name in selected.lenses) and (frontend or name not in {"frontend-robustness", "ui"}))
+
+
+def hunts(selected) -> bool:
+    """Whether this repository takes bug hunts: yes unless its `lenses` list leaves them out."""
+    return selected.lenses is None or HUNT in selected.lenses
 
 
 PROPOSER_SKIP = "proposer found nothing: "  # a lens the proposer searched counts as done, so the next run moves on

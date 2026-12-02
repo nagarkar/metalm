@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import datetime
 
 import pytest
 
@@ -950,6 +951,8 @@ def test_codex_usage_limit_pauses_every_repo_until_reset_without_braking(tmp_pat
 
     world = World(tmp_path, monkeypatch, names=("alm", "blm"))
     world.proposal_exit = (1, LIMIT_JSONL)
+    # LIMIT_JSONL names Nov 28th, 2026: the run must happen before it.
+    monkeypatch.setattr(run, "NOW", lambda: datetime(2026, 11, 26, 13, 10).astimezone())
     board = run.run(world.config)
     first, second = board["rows"]
     assert first["outcome"] == "failed" and first["reason"].startswith("system: Codex usage limit:")

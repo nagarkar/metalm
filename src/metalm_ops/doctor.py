@@ -137,13 +137,13 @@ def improve_checks(configuration: Config) -> list[Finding]:
     from metalm_ops.improve import lenses
 
     try:
-        for name in lenses.NAMES:
+        for name in (*lenses.NAMES, lenses.HUNT):
             lenses.load(name)
         for path in (agents.ROOT / "lenses").glob("*.md"):
             header = lenses.metadata(path.read_text())
             if any(header.get(key) not in {"true", "false"} for key in ("may_change_behaviour", "needs_measurement")):
                 raise ValueError(f"{path.name}: invalid lens flags")
-        for name in ("propose", "review_senior", "review_boundaries", "verify"):
+        for name in ("propose", "hunt", "review_senior", "review_boundaries", "verify"):
             newest_prompt(name)
         for path in (agents.ROOT / "prompts").glob("*.md"):
             metadata = lenses.metadata(path.read_text())
@@ -162,6 +162,17 @@ def improve_checks(configuration: Config) -> list[Finding]:
     findings.append(
         Finding("improve Codex login", code == 0 and "Logged in" in output, "logged in" if "Logged in" in output else "not logged in", f"{codex} login")
     )
+    if settings.quota_target_percent:
+        from metalm_ops.improve import quota
+
+        try:
+            reading = quota.read(settings)
+            detail, readable = f"{reading.used:g}% of the week used, hunting up to {settings.quota_target_percent:g}%", True
+        except quota.QuotaError as error:
+            detail, readable = str(error), False
+        findings.append(
+            Finding("improve Codex quota", readable, detail, "bug hunts are stopped until Codex reports its quota: open ChatGPT and check for an update")
+        )
     code, output = status._run([status.gh(), "auth", "status"])
     findings.append(Finding("improve GitHub auth", code == 0, "authenticated" if code == 0 else status._first_line(output), "gh auth login"))
     repositories = {repository.name: repository for repository in configuration.repos}

@@ -5,9 +5,11 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 from metalm_ops.config import Improve, ImproveRepo, Repo
 from metalm_ops.improve import process
@@ -151,6 +153,74 @@ def check(settings: Improve, selected: ImproveRepo, repository: Repo, worktree: 
     if inspect(settings, selected, worktree)["fingerprint"] != measured["fingerprint"]:
         raise GateError("tests changed the proposal; the changed code was not verified")
     return {**measured, "test": test, "tests": "passed", "imports": "passed"}
+
+
+class NotProven(Exception):
+    """A claimed bug whose test does not show it: the claim is dropped, the repository is not at fault."""
+
+
+# A test that calls something only the fix adds fails on the old code without showing any bug.
+MISSING_NAME = re.compile(r"module '[^']*' has no attribute|cannot import name|No module named|unexpected keyword argument|is not defined")
+
+
+def _cases(junit: Path) -> dict[str, tuple[str, str]]:
+    """Each test in a junit file: passed, failure, error or skipped, with its message."""
+    result = {}
+    for case in ElementTree.parse(junit).iter("testcase"):
+        child = next((item for item in case if item.tag in {"failure", "error", "skipped"}), None)
+        message = "" if child is None else (child.get("message") or "") + (child.text or "")[-500:]
+        result[f"{case.get('classname')}::{case.get('name')}"] = ("passed" if child is None else child.tag, message)
+    return result
+
+
+def prove(repository: Repo, worktree: Path, directory: Path, base: str, paths: list[str], is_test) -> list[str]:
+    """The changed tests that fail on the original code and passed in the suite run with the fix (`directory/junit.xml`).
+
+    Puts every changed non-test file back to `base`, runs only the changed test files, then restores the fix byte for byte.
+    """
+    tests = [path for path in paths if is_test(path) and path.endswith(".py") and (worktree / path).is_file()]
+    code = [path for path in paths if not is_test(path)]
+    if not tests or not code:
+        raise NotProven("the change needs both a fix and a Python test")
+    kept = {path: ((worktree / path).read_bytes(), (worktree / path).stat().st_mode) if (worktree / path).exists() else None for path in code}
+    junit = directory / "proof.junit.xml"
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(worktree / "src") + (os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else "")
+    environment["PYTHONPYCACHEPREFIX"] = str(directory / "proof-pycache")  # never reuse bytecode compiled from the fix
+    script = f"import sys; sys.modules['readline'] = None; import pytest; sys.exit(pytest.main(['-q', '--junitxml={junit}', *{tests!r}]))"
+    try:
+        for path in code:
+            original = subprocess.run(["git", "show", f"{base}:{path}"], cwd=worktree, capture_output=True)
+            if original.returncode == 0:
+                (worktree / path).parent.mkdir(parents=True, exist_ok=True)
+                (worktree / path).write_bytes(original.stdout)
+            else:
+                (worktree / path).unlink(missing_ok=True)
+        result = process.run([str(repository.path / ".venv" / "bin" / "python"), "-c", script], cwd=worktree, env=environment, timeout=1200)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise NotProven(f"the test did not run on the original code: {error}") from error
+    finally:
+        for path, saved in kept.items():
+            if saved is None:
+                (worktree / path).unlink(missing_ok=True)
+            else:
+                (worktree / path).parent.mkdir(parents=True, exist_ok=True)
+                (worktree / path).write_bytes(saved[0])
+                (worktree / path).chmod(saved[1])
+    (directory / "proof.log").write_text((result.stdout or "") + (result.stderr or ""))
+    if result.returncode == 0:
+        raise NotProven("the new test passes on the original code")
+    if result.returncode != 1 or not junit.exists():
+        raise NotProven(f"the test could not be collected on the original code (pytest exit {result.returncode})")
+    fixed = _cases(directory / "junit.xml") if (directory / "junit.xml").exists() else {}
+    proven = [
+        name
+        for name, (state, message) in _cases(junit).items()
+        if state == "failure" and not MISSING_NAME.search(message) and fixed.get(name, ("", ""))[0] == "passed"
+    ]
+    if not proven:
+        raise NotProven("no test fails on the original code because of wrong behaviour and passes with the fix")
+    return proven
 
 
 def check_evidence(worktree: Path, evidence: list[dict], base: str = "origin/main") -> str:

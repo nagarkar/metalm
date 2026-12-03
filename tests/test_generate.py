@@ -100,6 +100,24 @@ def test_config_moves_roots_and_output(tmp_path: Path) -> None:
     assert "App: the app." in files["gen/index.md"] and "A user opens the app." in files["gen/cujs.md"]
 
 
+def test_checkout_under_build_still_generates_source_docs(monkeypatch):
+    """A checkout's parent directory must not suppress its source documentation."""
+    root = Path("build/project")
+    src = root / "src"
+    files = {
+        src / "shop" / "__init__.py": '"""Shop: serves customers."""\n',
+        src / "build" / "__init__.py": '"""Build output: skip me."""\n',
+    }
+    monkeypatch.setattr(Path, "exists", lambda path: path in files or path == src)
+    monkeypatch.setattr(Path, "is_dir", lambda path: path == src)
+    monkeypatch.setattr(Path, "is_file", lambda path: path in files)
+    monkeypatch.setattr(Path, "rglob", lambda path, pattern: iter(files) if path == src else iter(()))
+    monkeypatch.setattr(Path, "read_text", lambda path: files[path])
+    index = generate(root)["docs/generated/index.md"]
+    assert "Shop: serves customers." in index
+    assert "Build output: skip me." not in index
+
+
 def test_empty_repo_writes_placeholders(tmp_path: Path) -> None:
     """Source: design.md#generated-docs: every repo has the four generated files."""
     files = generate(tmp_path)

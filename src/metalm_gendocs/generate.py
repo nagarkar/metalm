@@ -125,7 +125,7 @@ def _rustdoc(path: Path) -> str:
 def _walk(root: Path, exts: tuple[str, ...]) -> list[Path]:
     if not root.is_dir():
         return []
-    return sorted(p for p in root.rglob("*") if p.suffix in exts and p.is_file() and not SKIP_DIRS & set(p.parts))
+    return sorted(p for p in root.rglob("*") if p.suffix in exts and p.is_file() and not SKIP_DIRS & set(p.relative_to(root).parts))
 
 
 def _module_name(src_root: Path, path: Path) -> str:

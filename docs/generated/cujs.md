@@ -20,6 +20,10 @@ Each journey is proven by the test named beside it.
 
 - The owner sits down at a Mac and runs lm-sync: missing repos are cloned, the rest move to what the other Mac pushed, and a rerun changes nothing. (`tests/test_lm_sync.py::test_sync_clones_missing_repos_and_fast_forwards_the_rest`)
 
+## `tests/test_lm_sync_other_mac.py`
+
+- The owner changes keys, config and notes on one Mac, runs lm-sync on the other, and carries on there; nothing was copied by hand. (`tests/test_lm_sync_other_mac.py::test_one_run_carries_what_changed_on_either_mac`)
+
 ## `tests/test_ops_chain.py`
 
 - The nightly backup ends and the owner's other nightly jobs (`metalm_ops.chain.run`) run one after another, in the order of ops.toml `[backup] then`. (`tests/test_ops_chain.py::test_each_job_waits_for_the_one_before`)

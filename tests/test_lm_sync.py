@@ -1,4 +1,4 @@
-"""lm-sync against throwaway remotes and a fake `gh`: what it updates, what it refuses to touch, what it warns about."""
+"""lm-sync against throwaway remotes and a fake `gh`: what it updates, what it leaves alone, what it warns about."""
 
 from __future__ import annotations
 
@@ -66,7 +66,9 @@ class World:
 
     def sync(self, *flags: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_GITHUB": str(self.github)}
-        return subprocess.run([str(ROOT / "bin/lm-sync"), "--root", str(self.root), *flags], check=False, capture_output=True, text=True, env=env)
+        return subprocess.run(
+            [str(ROOT / "bin/lm-sync"), "--repos-only", "--root", str(self.root), *flags], check=False, capture_output=True, text=True, env=env
+        )
 
     def rows(self, *flags: str) -> dict[str, dict]:
         result = self.sync("--json", *flags)
@@ -208,4 +210,5 @@ def test_usage_errors_exit_one(world: World) -> None:
 
 
 def test_it_parses_on_the_python_a_new_mac_has() -> None:
-    ast.parse((ROOT / "tools/lm_sync.py").read_text(), feature_version=(3, 9))
+    for name in ("lm_sync", "lm_sync_other_mac"):
+        ast.parse((ROOT / f"tools/{name}.py").read_text(), feature_version=(3, 9))

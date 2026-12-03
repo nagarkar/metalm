@@ -103,16 +103,27 @@ def origin_name(path: Path) -> str:
 # --- work that exists only on this Mac -----------------------------------------------------------
 
 
+class InspectionError(RuntimeError):
+    """A Git check could not determine which work exists only on this Mac."""
+
+
+def inspect_git(path: Path, *args: str) -> str:
+    code, out, err = git(path, *args)
+    if code != 0:
+        raise InspectionError(f"{args[0]}: {reason(err)}")
+    return out
+
+
 def worktrees(path: Path) -> list[Path]:
     """The main checkout first, then every linked worktree whose folder still exists."""
-    _, out, _ = git(path, "worktree", "list", "--porcelain")
+    out = inspect_git(path, "worktree", "list", "--porcelain")
     found = [Path(line[len("worktree ") :]) for line in out.splitlines() if line.startswith("worktree ")]
     return [p for p in found if p.is_dir()]
 
 
 def changes(tree: Path, trees: list[Path]) -> tuple[int, int]:
     """(tracked files changed, untracked files). A worktree kept inside the checkout is not an untracked file."""
-    _, out, _ = git(tree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    out = inspect_git(tree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     nested = {str(t.resolve()) for t in trees}
     tracked = untracked = 0
     for entry in filter(None, out.split("\0")):
@@ -125,8 +136,7 @@ def changes(tree: Path, trees: list[Path]) -> tuple[int, int]:
 
 def unpushed(tree: Path, ref: str) -> int:
     """Commits on ref that no remote-tracking branch has."""
-    code, out, _ = git(tree, "rev-list", "--count", ref, "--not", "--remotes")
-    return int(out) if code == 0 else 0
+    return int(inspect_git(tree, "rev-list", "--count", ref, "--not", "--remotes"))
 
 
 def only_here(path: Path) -> list[str]:
@@ -139,13 +149,16 @@ def only_here(path: Path) -> list[str]:
             found.append(f"{plural(tracked, 'uncommitted file')}{where}")
         if untracked:
             found.append(f"{plural(untracked, 'untracked file')}{where}")
-        if git(tree, "symbolic-ref", "-q", "HEAD")[0] != 0 and (count := unpushed(tree, "HEAD")):
+        code, _, err = git(tree, "symbolic-ref", "-q", "HEAD")
+        if code not in (0, 1):
+            raise InspectionError(f"symbolic-ref: {reason(err)}")
+        if code == 1 and (count := unpushed(tree, "HEAD")):
             found.append(f"{plural(count, 'unpushed commit')} on a detached HEAD{where}")
-    _, branches, _ = git(path, "for-each-ref", "--format=%(refname)", "refs/heads")
+    branches = inspect_git(path, "for-each-ref", "--format=%(refname)", "refs/heads")
     for ref in branches.splitlines():
         if count := unpushed(path, ref):
             found.append(f"{plural(count, 'unpushed commit')} on {ref[len('refs/heads/') :]}")
-    _, stashes, _ = git(path, "stash", "list")
+    stashes = inspect_git(path, "stash", "list")
     if stashes:
         found.append(plural(len(stashes.splitlines()), "stashed change"))
     return found
@@ -161,6 +174,13 @@ def default_branch(path: Path) -> str:
 
 def sync(path: Path, dry_run: bool) -> Row:
     """Fetch and fast-forward one checkout. `dry_run` asks GitHub for the branch's commit and writes nothing."""
+    try:
+        return _sync(path, dry_run)
+    except InspectionError as error:
+        return Row(path.name, "failed", f"cannot inspect local work: {error}")
+
+
+def _sync(path: Path, dry_run: bool) -> Row:
     name = path.name
     if not origin_name(path):
         return Row(name, "skipped", "has no origin remote", only_here(path))

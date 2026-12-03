@@ -78,6 +78,45 @@ def test_backup_run_json_board(tmp_path, capsys):
     assert board["ok"] and board["next"] == "metalm-ops backup offsite"
 
 
+@pytest.mark.parametrize("verb", ["run", "offsite", "init"])
+@pytest.mark.parametrize("ok", [True, False])
+def test_backup_commands_preserve_results_and_arguments(tmp_path, capsys, monkeypatch, verb, ok):
+    """Backup commands preserve arguments, JSON boards and success/failure exits."""
+    cfg = make_cfg(tmp_path, databases=[])
+    monkeypatch.setattr(cli, "load", lambda path: cfg)
+    results = {
+        "run": {"ok": ok, "items": [{"ok": ok, "repo": "alm", "name": "store", "detail": "copy result"}], "dir": "backups"},
+        "offsite": [{"ok": ok, "kind": "upload", "detail": "upload result"}],
+        "init": {"ok": ok, "detail": "init result"},
+    }
+    expected = {
+        "run": {**results["run"], "next": "metalm-ops backup offsite" if ok else "metalm-ops doctor"},
+        "offsite": {"rows": results["offsite"], "ok": ok, "next": "metalm-ops status"},
+        "init": {**results["init"], "next": "metalm-ops backup offsite"},
+    }
+    calls = []
+
+    def execute(config, **kwargs):
+        calls.append((config, kwargs))
+        return results[verb]
+
+    module = cli.backup if verb == "run" else cli.offsite
+    monkeypatch.setattr(module, "init" if verb == "init" else "run", execute)
+    argv = ["backup", verb, "--json"]
+    kwargs = {}
+    if verb != "init":
+        argv.append("--dry-run")
+        kwargs["dry_run"] = True
+    if verb == "offsite":
+        argv.append("--check")
+        kwargs["force_check"] = True
+    assert cli.main(argv) == (0 if ok else 1)
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == expected[verb]
+    assert captured.err == ""
+    assert calls == [(cfg, kwargs)]
+
+
 def test_status_alerts_once_on_red(tmp_path, capsys, monkeypatch):
     cfg = write_config(tmp_path)
     sent = []

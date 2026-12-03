@@ -161,6 +161,31 @@ def _help(parser: argparse.ArgumentParser, words: list[str]) -> int:
     return 0
 
 
+def _dispatch_backup(args, cfg: Config) -> int:
+    leaf = args.leaf
+    if leaf == ("backup", "run"):
+        row = backup.run(cfg, dry_run=args.dry_run)
+        bad = [i for i in row["items"] if not i["ok"]]
+        board = {**row, "next": "metalm-ops backup offsite" if not bad else "metalm-ops doctor"}
+        _board(
+            args,
+            board,
+            [f"{'would back up' if args.dry_run else 'backed up'}: {len(row['items']) - len(bad)} of {len(row['items'])} into {row['dir']}"]
+            + [f"FAILED {i['repo']}/{i['name']}: {i['detail']}" for i in bad],
+        )
+        return 0 if not bad else 1
+    if leaf == ("backup", "offsite"):
+        rows = offsite.run(cfg, dry_run=args.dry_run, force_check=args.check)
+        ok = all(r["ok"] for r in rows)
+        _board(args, {"rows": rows, "ok": ok, "next": "metalm-ops status"}, [f"{r['kind']}: {'ok' if r['ok'] else 'FAILED'} {r['detail']}" for r in rows])
+        return 0 if ok else 1
+    if leaf == ("backup", "init"):
+        row = offsite.init(cfg)
+        _board(args, {**row, "next": "metalm-ops backup offsite"}, [f"init: {'ok' if row['ok'] else 'FAILED'} {row['detail']}"])
+        return 0 if row["ok"] else 1
+    raise AssertionError(leaf)
+
+
 def dispatch(args, parser: argparse.ArgumentParser) -> int:
     leaf = args.leaf
     if leaf == ("help", None):
@@ -237,26 +262,8 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
             lines.append("caps: " + ", ".join(f"{name}={value}" for name, value in board["caps"].items()))
         _board(args, board, lines)
         return 0 if board.get("ok", True) else 1
-    if leaf == ("backup", "run"):
-        row = backup.run(cfg, dry_run=args.dry_run)
-        bad = [i for i in row["items"] if not i["ok"]]
-        board = {**row, "next": "metalm-ops backup offsite" if not bad else "metalm-ops doctor"}
-        _board(
-            args,
-            board,
-            [f"{'would back up' if args.dry_run else 'backed up'}: {len(row['items']) - len(bad)} of {len(row['items'])} into {row['dir']}"]
-            + [f"FAILED {i['repo']}/{i['name']}: {i['detail']}" for i in bad],
-        )
-        return 0 if not bad else 1
-    if leaf == ("backup", "offsite"):
-        rows = offsite.run(cfg, dry_run=args.dry_run, force_check=args.check)
-        ok = all(r["ok"] for r in rows)
-        _board(args, {"rows": rows, "ok": ok, "next": "metalm-ops status"}, [f"{r['kind']}: {'ok' if r['ok'] else 'FAILED'} {r['detail']}" for r in rows])
-        return 0 if ok else 1
-    if leaf == ("backup", "init"):
-        row = offsite.init(cfg)
-        _board(args, {**row, "next": "metalm-ops backup offsite"}, [f"init: {'ok' if row['ok'] else 'FAILED'} {row['detail']}"])
-        return 0 if row["ok"] else 1
+    if leaf[0] == "backup":
+        return _dispatch_backup(args, cfg)
     if leaf == ("status", None):
         result = status.collect(cfg)
         status.save(cfg, result)

@@ -114,7 +114,12 @@ def prune(local_dir: Path, keep: int) -> list[Path]:
 def record(cfg: Config, row: dict) -> None:
     """Append one run row to runs.jsonl in the state folder."""
     cfg.state_dir.mkdir(parents=True, exist_ok=True)
-    with (cfg.state_dir / "runs.jsonl").open("a") as fh:
+    with (cfg.state_dir / "runs.jsonl").open("a+") as fh:
+        end = fh.seek(0, 2)
+        if end:
+            fh.seek(end - 1)
+            if fh.read(1) != "\n":
+                fh.write("\n")
         fh.write(json.dumps(row, sort_keys=True) + "\n")
 
 

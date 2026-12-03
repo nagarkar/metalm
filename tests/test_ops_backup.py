@@ -97,6 +97,31 @@ def test_missing_backup_parent_creates_nothing(tmp_path):
     assert not (tmp_path / "absent").exists()
 
 
+def test_record_recovers_after_a_torn_last_line(monkeypatch):
+    """read_runs promises that a killed append does not swallow the next run."""
+    import io
+    import json
+    from contextlib import nullcontext
+    from pathlib import Path
+
+    cfg = make_cfg(Path("audit"), databases=[])
+    previous = {"kind": "local", "ok": True, "ts": "2026-10-25T10:30:00+00:00"}
+    current = {"kind": "check", "ok": False, "ts": "2026-10-26T10:30:00+00:00"}
+    history = io.StringIO(json.dumps(previous) + "\n" + '{"kind": "offs')
+
+    def open_history(path, mode):
+        assert path == cfg.state_dir / "runs.jsonl"
+        history.seek(0, 2)
+        return nullcontext(history)
+
+    monkeypatch.setattr(Path, "mkdir", lambda *args, **kwargs: None)
+    monkeypatch.setattr(Path, "open", open_history)
+    monkeypatch.setattr(Path, "exists", lambda path: path == cfg.state_dir / "runs.jsonl")
+    monkeypatch.setattr(Path, "read_text", lambda path: history.getvalue())
+    backup.record(cfg, current)
+    assert backup.read_runs(cfg) == [previous, current]
+
+
 def test_dry_run_writes_nothing(tmp_path):
     cfg = make_cfg(tmp_path)
     row = backup.run(cfg, dry_run=True)

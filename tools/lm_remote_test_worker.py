@@ -193,11 +193,14 @@ def remove_old_logs(state: Path) -> None:
 
 
 def remove_run(state: Path, folder: Path, handle: Any) -> str:
-    """Removes a finished run. Returns what is left ("" when nothing is); the next start tries that again."""
-    remove_folder(folder)
-    handle.close()
+    """Removes a finished run. Returns what is left ("" when nothing is); the next start tries that again.
+
+    The folder goes inside only_one_at_a_time and before its lock is released, so a start that is looking for crashed
+    runs sees this one as live or not at all."""
     try:
         with only_one_at_a_time(state):
+            remove_folder(folder)
+            handle.close()
             live = {other.name for other in (state / "runs").iterdir() if other.name != folder.name}
             remove_run_refs(state, live)
     except (Failed, OSError) as error:

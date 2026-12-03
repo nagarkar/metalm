@@ -7,6 +7,7 @@ The stand-in gives the command the bare environment sshd gives, and writes its p
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import os
 import signal
@@ -298,6 +299,32 @@ def test_runs_at_the_same_time_do_not_meet(macs: TwoMacs) -> None:
         assert process.returncode == 0 and output.startswith(f"{name}\n{name}\n") and "crashed" not in output, error
         running -= 1
         assert len(macs.left_on_worker()) == 3 * running  # a folder, a ref and a worktree each
+
+
+def test_a_run_that_finishes_meanwhile_neither_stops_a_start_nor_counts_as_crashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    worker = importlib.import_module("lm_remote_test_worker")
+    for name in ("git", "runs", "logs"):
+        (tmp_path / name).mkdir()
+    crashed, finishing = tmp_path / "runs" / "a-crashed", tmp_path / "runs" / "b-finishing"
+    crashed.mkdir()
+    finishing.mkdir()
+    handle = worker.hold_run(finishing)
+    finisher = threading.Thread(target=worker.remove_run, args=(tmp_path, finishing, handle))
+    remove_folder = worker.remove_folder
+
+    def remove_while_the_other_run_finishes(folder: Path) -> None:
+        if folder == crashed:
+            finisher.start()
+            finisher.join(timeout=1)  # long enough to remove its folder, if nothing makes it wait
+        remove_folder(folder)
+
+    monkeypatch.setattr(worker, "remove_folder", remove_while_the_other_run_finishes)
+    with worker.only_one_at_a_time(tmp_path):
+        removed = worker.remove_crashed_runs(tmp_path)
+    finisher.join(timeout=10)
+    assert removed == ["a-crashed"]
+    assert not finishing.exists() and not finisher.is_alive()
 
 
 def test_files_a_test_made_read_only_are_removed_and_files_outside_keep_their_mode(macs: TwoMacs) -> None:

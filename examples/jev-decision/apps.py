@@ -27,8 +27,9 @@ def pager(decision: Decision, question_set: QuestionSet) -> bool:  # Score
 
 def route(decision: Decision, question_set: QuestionSet) -> list[str]:
     try:
-        if spam_filter(decision, question_set) == "archive":
-            return ["archive"]
+        spam = spam_filter(decision, question_set)
+        if spam != "keep":
+            return [spam]
         actions = [department_router(decision, question_set)]
         if pager(decision, question_set):
             actions.append("page_manager")

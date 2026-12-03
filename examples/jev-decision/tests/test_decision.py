@@ -124,6 +124,12 @@ class Combined(unittest.TestCase):
         """Source: coding.md#typed-decisions-jev: one decision feeds every app's policy."""
         self.assertEqual(route(decide_with(**CLEAR_BILLING)[0], QUESTION_SET), ["queue:billing", "page_manager"])
 
+    def test_uncertain_spam_stops_the_combined_route(self):
+        """The spam filter's human decision must reach the combined router's caller."""
+        for probability in (0.1, 0.5, 0.9):
+            decision, _ = decide_with(**{**CLEAR_BILLING, "noul": probability})
+            self.assertEqual(route(decision, QUESTION_SET), ["human"])
+
 
 class Guards(unittest.TestCase):
     def test_uncalibrated_bars_send_everything_to_a_person(self):

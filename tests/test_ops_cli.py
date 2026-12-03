@@ -133,6 +133,18 @@ def test_backup_plist_runs_at_0330_and_holds_no_owner_details(tmp_path):
         assert "@LABEL@" in template and "nagarkar" not in template and "/Users/" not in template
 
 
+@pytest.mark.parametrize("job", schedule.JOBS)
+def test_plist_paths_round_trip_xml_characters(job):
+    """Configured filesystem paths must survive launch-agent XML rendering."""
+    root = Path("audit/Research & Development <archive>")
+    cfg = make_cfg(root, databases=[])
+    checkout = root / "metalm"
+    plist = plistlib.loads(schedule.render(cfg, job, checkout=checkout).encode())
+    assert any(argument.startswith(str(checkout) + "/") for argument in plist["ProgramArguments"])
+    assert Path(plist["StandardOutPath"]).parent == cfg.state_dir / "logs"
+    assert Path(plist["StandardErrorPath"]).parent == cfg.state_dir / "logs"
+
+
 def test_serve_plist_keeps_alive(tmp_path):
     plist = plistlib.loads(schedule.render(make_cfg(tmp_path), "serve", checkout=Path("/repo")).encode())
     assert plist["KeepAlive"] is True and plist["ProgramArguments"] == ["/repo/metalm-ops.sh", "serve"]

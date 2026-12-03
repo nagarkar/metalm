@@ -7,6 +7,7 @@ owner installs the rendered copy (operations.md#launch-agents).
 from __future__ import annotations
 
 import plistlib
+from html import escape
 from importlib import resources
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def label(cfg: Config, job: str) -> str:
 def render(cfg: Config, job: str, checkout: Path = CHECKOUT) -> str:
     text = resources.files("metalm_ops").joinpath("templates", f"{job}.plist").read_text()
     for key, value in {"@LABEL@": label(cfg, job), "@CHECKOUT@": str(checkout), "@LOGDIR@": str(cfg.state_dir / "logs")}.items():
-        text = text.replace(key, value)
+        text = text.replace(key, escape(value, quote=False))
     if job == "improve":
         intervals = [{"Hour": int(slot[:2]), "Minute": int(slot[3:])} for slot in (cfg.improve or Improve()).slots]
         fragment = plistlib.dumps(intervals).decode().split('<plist version="1.0">', 1)[1].split("</plist>", 1)[0].strip()

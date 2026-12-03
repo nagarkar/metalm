@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# lm-remote-test: run a repo's full test suite on another Mac over SSH (tools/lm_remote_test.py says how).
+#   lm-remote-test REPO [COMMIT] [--include-uncommitted] [--worker HOST] [--dry-run] [--json] [--root FOLDER]
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
+exec python3 "$HERE/../tools/lm_remote_test.py" "$@"

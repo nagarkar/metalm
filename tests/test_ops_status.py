@@ -207,6 +207,39 @@ def test_every_non_green_row_says_why(tmp_path, monkeypatch):
     }
 
 
+def test_overlapping_saves_publish_complete_statuses(monkeypatch):
+    """The CLI and dashboard may save concurrently without sharing a temporary file."""
+    cfg = make_cfg(Path("audit"), databases=[])
+    first = {"level": "red", "repos": [{"name": "alm"}]}
+    second = {"level": "green", "repos": []}
+    files, published = {}, []
+    overlap = True
+
+    def write_text(path, text):
+        files[path] = text
+        return len(text)
+
+    def replace(path, target):
+        nonlocal overlap
+        if overlap:
+            overlap = False
+            status.save(cfg, second)  # Another process finishes before this rename.
+        if path not in files:
+            raise FileNotFoundError(path)
+        files[target] = files.pop(path)
+        published.append(json.loads(files[target]))
+        return target
+
+    monkeypatch.setattr(Path, "mkdir", lambda *args, **kwargs: None)
+    monkeypatch.setattr(Path, "write_text", write_text)
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", lambda path, missing_ok=False: files.pop(path, None))
+    path = status.save(cfg, first)
+    assert published == [second, first]
+    assert set(files) == {path}
+    assert json.loads(files[path]) == first
+
+
 def test_failed_command_says_what_it_said(tmp_path, monkeypatch):
     monkeypatch.setattr(status, "RUNNER", lambda argv, cwd: (1, "\nfatal: not a git repository\n"))
     from metalm_ops.config import Repo

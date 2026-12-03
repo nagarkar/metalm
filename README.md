@@ -17,6 +17,7 @@ Engineering rules for the `*lm` repos, plus the skill that brings a repo into li
 | `guidelines/install-scripts.md` | How install scripts behave |
 | `src/metalm_gendocs/`, `.pre-commit-hooks.yaml` | The `metalm-gendocs` pre-commit hook: generates `docs/generated/` from code |
 | `bin/lm-sync`, `tools/lm_sync.py` | Brings every `*lm` checkout on a Mac level with GitHub; warns about work that is only there |
+| `bin/lm-remote-test`, `tools/lm_remote_test.py` | Runs a repo's full test suite on another Mac over SSH and cleans up after itself |
 | `examples/` | Tested reference code cited by guidelines |
 | `skills/metalm-setup/` | "Set up a repo" / "make the repo compliant with guidelines" |
 | `docs/repos.md` | Which repos import metalm, and how each last checked out (written by `metalm-setup` phase 8) |
@@ -29,7 +30,7 @@ Engineering rules for the `*lm` repos, plus the skill that brings a repo into li
 ./install.sh
 ```
 
-It symlinks `~/.claude/metalm`, `~/.claude/skills/metalm-setup`, and the `lm-sync` and `superlm-notify` commands (`~/.local/bin`) to this clone, and writes a marked block in `~/.claude/CLAUDE.md`. Update with `git pull`. Remove with `./install.sh --uninstall`.
+It symlinks `~/.claude/metalm`, `~/.claude/skills/metalm-setup`, and the `lm-sync`, `lm-remote-test` and `superlm-notify` commands (`~/.local/bin`) to this clone, and writes a marked block in `~/.claude/CLAUDE.md`. Update with `git pull`. Remove with `./install.sh --uninstall`.
 
 A repo opts in by adding this line to its `CLAUDE.md` (`metalm-setup` does it):
 

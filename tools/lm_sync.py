@@ -222,7 +222,7 @@ def _sync(path: Path, dry_run: bool) -> Row:
 
     _, before, _ = git(path, "rev-parse", "HEAD")
     _, count, _ = git(path, "rev-list", "--count", f"HEAD..{target}")
-    code, _, err = git(path, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", target)
+    code, _, err = git(path, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", target)
     if code != 0:
         return Row(name, "failed", f"fast-forward: {reason(err)}", warnings)
     detail = plural(int(count), "commit")

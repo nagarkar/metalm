@@ -184,6 +184,28 @@ def test_plist_paths_round_trip_xml_characters(job):
     assert Path(plist["StandardErrorPath"]).parent == cfg.state_dir / "logs"
 
 
+@pytest.mark.parametrize("component", ["checkout", "state", "destination"])
+def test_install_command_preserves_shell_characters_in_paths(tmp_path, monkeypatch, component):
+    """Source: cli.md#setup-and-doctor: the printed fix must work with configured paths."""
+    root = tmp_path / "Research & O'Brien"
+    checkout = (root if component == "checkout" else tmp_path) / "checkout"
+    configuration = make_cfg(root if component == "state" else tmp_path, databases=[])
+    destination = (root if component == "destination" else tmp_path) / "agent.plist"
+    checkout.mkdir(parents=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    launcher = checkout / "metalm-ops.sh"
+    launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    launcher.chmod(0o755)
+    monkeypatch.setattr(schedule, "CHECKOUT", checkout)
+    monkeypatch.setattr(schedule, "installed_path", lambda configuration, job: destination)
+    command = 'launchctl() { printf "%s\\n" "$@"; }\n' + schedule.install_command(configuration, "backup")
+    result = subprocess.run(["/bin/bash", "-c", command], cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert (configuration.state_dir / "logs").is_dir()
+    assert destination.read_text().splitlines() == ["schedule", "print", "backup"]
+    assert result.stdout.splitlines() == ["bootstrap", f"gui/{os.getuid()}", str(destination)]
+
+
 def test_serve_plist_keeps_alive(tmp_path):
     plist = plistlib.loads(schedule.render(make_cfg(tmp_path), "serve", checkout=Path("/repo")).encode())
     assert plist["KeepAlive"] is True and plist["ProgramArguments"] == ["/repo/metalm-ops.sh", "serve"]

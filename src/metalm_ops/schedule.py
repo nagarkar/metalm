@@ -10,6 +10,7 @@ import plistlib
 from html import escape
 from importlib import resources
 from pathlib import Path
+from shlex import quote
 
 from metalm_ops.config import Config, Improve
 
@@ -37,9 +38,9 @@ def installed_path(cfg: Config, job: str) -> Path:
 
 
 def install_command(cfg: Config, job: str) -> str:
-    dest = installed_path(cfg, job)
-    launcher = CHECKOUT / "metalm-ops.sh"  # rendered from the checkout the agent will run
-    return f"mkdir -p {cfg.state_dir / 'logs'} && {launcher} schedule print {job} > {dest} && launchctl bootstrap gui/$(id -u) {dest}"
+    dest = quote(str(installed_path(cfg, job)))
+    launcher = quote(str(CHECKOUT / "metalm-ops.sh"))  # rendered from the checkout the agent will run
+    return f"mkdir -p {quote(str(cfg.state_dir / 'logs'))} && {launcher} schedule print {job} > {dest}" f" && launchctl bootstrap gui/$(id -u) {dest}"
 
 
 def has_own_time(plist: Path) -> bool:

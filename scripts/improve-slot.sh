@@ -8,6 +8,9 @@ if [ -z "$METALM_CAFFEINATED" ]; then
   exec /usr/bin/caffeinate -i -s /bin/bash "$0" "$@"
 fi
 
+# launchd's PATH has no Homebrew folder, so a repo's tests could not find ffmpeg or node. Appended: the system's own tools still win.
+export PATH="${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:/opt/homebrew/bin:/usr/local/bin"
+
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OPS="$HERE/metalm-ops.sh"
 NOTIFY="${METALM_NOTIFY_CMD:-$HOME/.local/bin/superlm-notify}"

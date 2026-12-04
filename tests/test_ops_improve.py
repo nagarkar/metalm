@@ -440,6 +440,18 @@ def test_exact_codex_and_claude_flags_keep_contexts_isolated(world):
         assert "diff --git" in prompt
 
 
+def test_reviews_never_receive_an_api_key_so_they_stay_on_the_subscription(world, monkeypatch):
+    billed = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+    for name in billed:
+        monkeypatch.setenv(name, "would-be-billed")
+    monkeypatch.setenv("KEPT_VARIABLE", "kept")
+    result(world)
+    assert len(world.claude_envs) == 3  # the verifier and both reviewers
+    for environment in world.claude_envs:
+        assert not set(billed) & set(environment)
+        assert environment["KEPT_VARIABLE"] == "kept" and environment["PATH"]
+
+
 def test_clean_main_is_pulled_then_deployed(world):
     _, row = result(world)
     assert row["outcome"] == "merged" and row["checkout_updated"]

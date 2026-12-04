@@ -16,7 +16,7 @@ Engineering rules for the `*lm` repos, plus the skill that brings a repo into li
 | `guidelines/ui.md` | Page layout and navigation, handing over UI, app icons (brand) |
 | `guidelines/install-scripts.md` | How install scripts behave |
 | `src/metalm_gendocs/`, `.pre-commit-hooks.yaml` | The `metalm-gendocs` pre-commit hook: generates `docs/generated/` from code |
-| `bin/lm-sync`, `tools/lm_sync.py` | Brings every `*lm` checkout on a Mac level with GitHub; warns about work that is only there |
+| `bin/lm-sync`, `tools/lm_sync.py`, `tools/lm_sync_other_mac.py` | Brings every `*lm` checkout on a Mac level with GitHub, and keys, gitignored config and shared Claude notes level with the other Mac; warns about work that is only on one of them |
 | `bin/lm-remote-test`, `tools/lm_remote_test.py` | Runs a repo's full test suite on another Mac over SSH and cleans up after itself |
 | `examples/` | Tested reference code cited by guidelines |
 | `skills/metalm-setup/` | "Set up a repo" / "make the repo compliant with guidelines" |

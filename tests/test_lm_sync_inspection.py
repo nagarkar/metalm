@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_failed_local_work_inspection_is_reported(monkeypatch, failed_command, exit_code, message, dry_run):
     """Source: lm-sync lists work only on this Mac; CLI errors must not be reported as success."""
-    monkeypatch.syspath_prepend(str(ROOT))
-    from tools import lm_sync
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    import lm_sync
 
     commit = "a" * 40
     replies = {
@@ -52,4 +52,4 @@ def test_failed_local_work_inspection_is_reported(monkeypatch, failed_command, e
     row = lm_sync.sync(ROOT, dry_run=dry_run)
     assert row.state == "failed"
     assert message in row.detail
-    assert lm_sync.next_step([row], "", dry_run) == "fix the failed repos, then run lm-sync again"
+    assert lm_sync.next_step([row], "", dry_run, {}, "") == "fix the failed repos, then run lm-sync again"

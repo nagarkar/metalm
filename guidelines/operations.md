@@ -74,9 +74,13 @@ Scope: served apps on this Mac, their servers and launch agents, and checking pa
 - Run heavy installs sequentially (parallel installs exhausted vnodes).
 
 ## Two Macs
-The owner works on the same repos from more than one Mac. GitHub is the only mirror between them; `lm-remote-test` sends a commit straight to the other Mac, for one test run.
+The owner works on the same repos from more than one Mac. GitHub carries the code between them; `lm-sync` carries what git must not; `lm-remote-test` sends a commit straight to the other Mac, for one test run.
 - Each Mac has its own clone of every repo. Never put a checkout in a synced folder (iCloud, Dropbox) or on a network share: both corrupt git and SQLite.
-- Before starting work on a Mac, run `lm-sync`. It clones missing `*lm` repos, fast-forwards clean checkouts on the default branch, and lists work that is only on this Mac. `--dry-run` writes nothing.
+- Before starting work on a Mac, run `lm-sync`: the one command that levels it. Never add a second sync command; extend this one (owner). `--dry-run` writes nothing.
+  - Repos: clones missing `*lm` repos, fast-forwards clean checkouts on the default branch, and lists work that is only on either Mac.
+  - The other Mac, both ways: API keys and sign-ins, gitignored config, and Claude's notes labelled `scope: shared`. Ports, page addresses, and folder, database and command paths stay per Mac (the exact list: `tools/lm_sync_other_mac.py`).
+  - What changed on one Mac since the last run is carried to the other, with a copy of the old file in `~/.local/state/metalm/sync-backups`. What changed on both is left alone and named. Show the owner both; they choose, with `--take here|there ID`.
+  - The other Mac's address lives in `~/.ssh/config` under the host name `lm-other-mac`, on each Mac, never in git. When it is asleep, `--repos-only` does the rest.
 - It updates files, not running processes: restart a served app whose code moved (`#launch-agents`), and reinstall a venv it names.
 - To run a full suite on the other Mac, run `lm-remote-test <repo> [branch]` on the Mac you work on. It sends the commit over SSH, not through GitHub, so unpushed commits work; it tests in a temporary worktree and removes it. `--include-uncommitted` sends working files too. Never edit, commit or open live data on the worker for this.
 - A repo whose install is more than `pip install -e ".[dev]"`, or whose tests are not `.venv/bin/pytest`, declares both in a committed `lm-remote-test.ini` (keys: `tools/lm_remote_test.py`). Update it in the PR that changes the install.
@@ -85,7 +89,7 @@ The owner works on the same repos from more than one Mac. GitHub is the only mir
 - To carry on from the other Mac: commit and push, run `lm-sync` there, and start a new branch from the pushed one. The old branch takes no more commits.
 - One Mac is the live Mac: the one whose metalm checkout has `ops.toml`. Only it runs launch agents, scheduled jobs, backups and auto-improve, and only it opens the live databases. On any other Mac use test data and sandbox servers, and print no launch agent to install.
 - Moving a live job: the owner unloads it on the old Mac, its data moves, then the owner loads it on the new one. Never both at once.
-- `.venv`, `.env`, tokens and `settings.local.json` are per Mac; git does not carry them. Committed files name no home folder: use `~` or a setting.
+- `.venv`, databases, `ops.toml` and `settings.local.json` are per Mac; neither git nor `lm-sync` carries them. Committed files name no home folder: use `~` or a setting.
 
 ## Credentials
 - Each repo has its own OAuth client and token in its gitignored `.env` / `.config/` (token file mode 600); never reuse another repo's client or token.

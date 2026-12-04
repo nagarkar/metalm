@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""lm-sync: bring every *lm checkout on this Mac level with GitHub, and say what is not on GitHub yet.
+"""lm-sync: the one command to run when you sit down at a Mac (guidelines/operations.md#two-macs).
 
-Run it before starting work, on each Mac (guidelines/operations.md#two-macs). For every repo of the
-signed-in GitHub account whose name ends in "lm" (any case):
+It brings every *lm checkout here level with GitHub, levels keys, gitignored config and Claude's shared memory notes
+with the other Mac (tools/lm_sync_other_mac.py), and says what work is still only on one of them.
+
+For every repo of the signed-in GitHub account whose name ends in "lm" (any case):
 
 - no checkout here: clone it (archived and empty repos are left out);
 - a checkout: fetch, then fast-forward the default branch;
 - uncommitted files, commits on no remote branch and stashes, in the checkout and its worktrees: a warning.
 
-It only ever adds. It never merges, rebases, stashes, resets, pushes, deletes or prunes: a checkout it
+For the repos it only ever adds. It never merges, rebases, stashes, resets, pushes, deletes or prunes: a checkout it
 cannot fast-forward is left exactly as it was and named, with the reason.
 
 Standard library only, and it runs on the Python that ships with the Xcode command line tools (3.9):
@@ -26,11 +28,16 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
+
+import lm_sync_other_mac as other_mac
 
 DEFAULT_ROOT = "~/workspace/repos"
+OTHER_MAC = "lm-other-mac"  # an SSH host the owner defines in ~/.ssh/config on each Mac; no address in git
 NAME = re.compile(r"lm$", re.IGNORECASE)
 JOBS = 8  # parallel repos: network waits, not CPU
 GH_LIMIT = 1000
+SHOWN = 4  # warnings per repo on the board
 TIMEOUT_S = 600  # one git or gh command; a first clone is the slow one
 
 
@@ -259,36 +266,85 @@ class Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     p = Parser(
         prog="lm-sync",
-        description="Clone missing *lm repos, fast-forward the rest, and warn about work that is only on this Mac. Never overwrites, pushes or deletes.",
+        description="Level this Mac with GitHub and with the other Mac: *lm repos, keys and gitignored config, Claude's shared memory notes. "
+        "Then list work that is only on one Mac. A repo is never overwritten, pushed or deleted; a key or note is backed up before it changes.",
         epilog="example: lm-sync --dry-run",
     )
     p.add_argument("--dry-run", action="store_true", help="print what would change; write nothing")
     p.add_argument("--json", action="store_true", help="print the board as one JSON object")
     p.add_argument("--root", type=Path, default=Path(DEFAULT_ROOT), help=f"folder that holds the checkouts (default {DEFAULT_ROOT})")
+    p.add_argument("--other-mac", default=OTHER_MAC, metavar="HOST", help=f"SSH host of the other Mac (default {OTHER_MAC}, from ~/.ssh/config)")
+    p.add_argument("--repos-only", action="store_true", help="leave the other Mac out: no keys, config or notes")
+    p.add_argument(
+        "--take",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("SIDE", "ID"),
+        help="settle an item that differs on both Macs: `here` keeps this Mac's, `there` the other's; ID as the board prints it; repeatable",
+    )
     return p
 
 
-def next_step(rows: list[Row], error: str, dry_run: bool) -> str:
+def next_step(rows: list[Row], error: str, dry_run: bool, other: dict[str, Any], other_error: str) -> str:
     if error:
         return "gh auth status"
     if any(r.state == "failed" for r in rows):
         return "fix the failed repos, then run lm-sync again"
-    if any(r.warnings for r in rows):
+    if other_error:
+        return "see the error, then run lm-sync again"
+    if other.get("failed"):
+        return "fix what could not be copied, then run lm-sync again"
+    if other.get("to_settle"):
+        choice = next((row for row in other["to_settle"] if row["take"]), None)
+        return (
+            f"lm-sync --take here|there '{choice['id']}'"
+            if choice
+            else "make what is named alike on both Macs (a note: the same scope), then run lm-sync again"
+        )
+    if dry_run and (other.get("copied_here") or other.get("copied_there")):
+        return "lm-sync"
+    if any(r.warnings for r in rows) or other.get("unfinished_there"):
         return "commit and push the work listed, on a branch, before switching Macs"
     if dry_run and any(r.state.startswith("would") for r in rows):
         return "lm-sync"
     return "nothing to do"
 
 
-def board(rows: list[Row], step: str) -> str:
+def shortened(warnings: list[str]) -> list[str]:
+    """Old branches must not push this run's news off the screen."""
+    more = len(warnings) - SHOWN
+    return warnings if more <= 1 else [*warnings[:SHOWN], f"and {more} more (--json lists them)"]
+
+
+def other_mac_lines(other: dict[str, Any], dry_run: bool) -> list[str]:
+    would = "would be " if dry_run else ""
+    lines = []
+    for side in ("here", "there"):
+        for row in other[f"copied_{side}"]:
+            lines.append(f"  {would}{row['what']} {side}: {row['title']}")
+    for row in other["failed"]:
+        lines.append(f"  ! not copied {row['side']}: {row['title']}: {row['why']}")
+    for row in other["to_settle"]:
+        lines.append(f"  ! {row['title']}: {row['why']}. ID: {row['id']}")
+    for repo, work in other["unfinished_there"].items():
+        lines.append(f"  ! only there: {repo}: {', '.join(shortened(work))}")
+    counts = [f"{len(other['copied_here'])} {would}copied here", f"{len(other['copied_there'])} {would}copied there"]
+    if other["to_settle"]:
+        counts.append(f"{len(other['to_settle'])} to settle")
+    return [*lines, f"keys, config and notes: {', '.join(counts)}; {len(other['kept_per_mac'])} stay per Mac (--json lists them)"]
+
+
+def board(rows: list[Row], step: str, other: dict[str, Any], dry_run: bool) -> str:
     width = max((len(r.repo) for r in rows), default=0)
     lines = []
     for r in rows:
         if r.state != "current" or r.warnings:
             lines.append(f"{r.repo:<{width}}  {r.state}" + (f": {r.detail}" if r.detail else ""))
-            lines += [f"{'':<{width}}  ! {w}" for w in r.warnings]
+            lines += [f"{'':<{width}}  ! {w}" for w in shortened(r.warnings)]
     counts = [f"{n} {state}" for state in STATES if (n := sum(r.state == state for r in rows))]
-    return "\n".join([*lines, f"{plural(len(rows), 'repo')}: {', '.join(counts) or 'none'}", f"next: {step}"])
+    second = other_mac_lines(other, dry_run) if other else []
+    return "\n".join([*lines, f"{plural(len(rows), 'repo')}: {', '.join(counts) or 'none'}", *second, f"next: {step}"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -297,15 +353,31 @@ def main(argv: list[str] | None = None) -> int:
     if not root.is_dir():
         print(f"error: {root} is not a folder. Run: mkdir -p {root}", file=sys.stderr)
         return 1
+    takes = {item: side for side, item in args.take}
+    if any(side not in ("here", "there") for side in takes.values()):
+        print("error: --take needs here or there, then an ID. Run: lm-sync --help", file=sys.stderr)
+        return 1
     rows, error = sync_all(root, args.dry_run)
-    step = next_step(rows, error, args.dry_run)
+    other: dict[str, Any] = {}
+    other_error = ""
+    if not args.repos_only:
+        # After the repos: a checkout cloned just now can take its keys in the same run.
+        try:
+            other = other_mac.level(args.other_mac, root, takes, args.dry_run)
+        except other_mac.OtherMacError as problem:
+            other_error = str(problem)
+    step = next_step(rows, error, args.dry_run, other, other_error)
     if args.json:
-        print(json.dumps({"root": str(root), "dry_run": args.dry_run, "repos": [asdict(r) for r in rows], "error": error, "next": step}))
+        result = {"root": str(root), "dry_run": args.dry_run, "repos": [asdict(r) for r in rows], "error": error}
+        print(json.dumps({**result, "other_mac": other, "other_mac_error": other_error, "next": step}))
     else:
-        print(board(rows, step))
+        print(board(rows, step, other, args.dry_run))
     if error:
         print(f"error: cannot list GitHub repos, so none were cloned: {error}. Run: gh auth status", file=sys.stderr)
-    return 1 if error or any(r.state == "failed" for r in rows) else 0
+    if other_error:
+        fix = f"ssh {args.other_mac} true (is it awake, and is the host in ~/.ssh/config?), or lm-sync --repos-only"
+        print(f"error: keys, config and notes were not compared with the other Mac: {other_error}. Run: {fix}", file=sys.stderr)
+    return 1 if error or other_error or other.get("failed") or any(r.state == "failed" for r in rows) else 0
 
 
 if __name__ == "__main__":

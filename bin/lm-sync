@@ -3,4 +3,4 @@
 #   lm-sync [--dry-run] [--json] [--repos-only] [--take here|there ID] [--other-mac HOST] [--root FOLDER]
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
-exec python3 "$HERE/../tools/lm_sync.py" "$@"
+exec python3 -B "$HERE/../tools/lm_sync.py" "$@"

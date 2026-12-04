@@ -171,19 +171,36 @@ def test_wait_does_not_trust_the_moment_after_a_push(github: FakeGitHub, clock: 
     assert code == 0 and clock[0] >= tool.SETTLE_SECONDS and seen["bugbot"] == "reviewed"
 
 
-def test_wait_expects_the_checks_that_every_merged_pull_request_had(github: FakeGitHub, clock: list[float], capsys: pytest.CaptureFixture[str]) -> None:
+def test_wait_expects_the_checks_that_most_merged_pull_requests_had(github: FakeGitHub, clock: list[float], capsys: pytest.CaptureFixture[str]) -> None:
     """Source: PR authorllm#602: Bugbot was done in seconds, and GitHub created the docs check nine minutes later."""
     done = check("Cursor Bugbot", "NEUTRAL")
     docs = check("docs", "SUCCESS")
-    github.merged_before([done, docs], [done, docs, check("only here", "SUCCESS")], [], [done, docs])
+    github.merged_before([done, docs], [done, docs, check("only here", "SUCCESS")], [], [done, docs], [done])
     github.answers(*[pull([done])] * 27, pull([done, docs]))
     code, seen = board(capsys, "wait", URL)
     assert code == 0 and clock[0] > 9 * 60 and seen["checks"] == {"Cursor Bugbot": "skipped", "docs": "pass"}
     github.answers(pull([done]))
-    code, seen = board(capsys, "status", URL)
-    assert code == 1 and seen["checks"]["docs"] == "not started" and seen["blockers"] == ["not finished: docs"]
+    began = clock[0]
+    code, seen = board(capsys, "wait", URL)
+    assert code == 1 and seen["checks"]["docs"] == "not started" and "run the repo's whole suite" in seen["next"]
+    assert tool.LATE_SECONDS <= clock[0] - began < tool.LATE_SECONDS + 2 * tool.POLL_SECONDS
     assert tool.main(["wait", URL, "--timeout", "3"]) == 1
-    assert "docs (not started)" in capsys.readouterr().err
+    assert "not started" in capsys.readouterr().err
+    # What is already known to be wrong is said at once, not after the check that a conflict keeps from starting.
+    for known, text in ((pull([done], mergeable="CONFLICTING"), "conflicts"), (pull([done, check("tests", "FAILURE")]), "failed: tests")):
+        github.answers(known)
+        began = clock[0]
+        code, seen = board(capsys, "wait", URL)
+        assert code == 1 and text in seen["blockers"][0] and clock[0] - began < 2 * tool.SETTLE_SECONDS
+
+
+def test_a_cursor_check_that_never_comes_is_not_in_the_way(github: FakeGitHub, capsys: pytest.CaptureFixture[str]) -> None:
+    """Source: PRs authorllm#592 and ytlm#165."""
+    usual = [check("docs", "SUCCESS"), check("Cursor Bugbot", "SUCCESS")]
+    github.merged_before(usual, usual, usual)
+    github.answers(pull([check("docs", "SUCCESS")]))
+    code, seen = board(capsys, "status", URL)
+    assert code == 0 and seen["bugbot"] == "absent" and "another way" in seen["next"]
 
 
 def test_a_commit_without_checks_is_not_clear_unless_it_is_only_generated_docs(github: FakeGitHub, capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,9 +212,13 @@ def test_a_commit_without_checks_is_not_clear_unless_it_is_only_generated_docs(g
     assert code == 1 and seen["blockers"] == ["no check has run on this commit"]
     (github.folder / "files").write_text("docs/generated/index.md")
     code, seen = board(capsys, "status", URL)
-    assert code == 0 and seen["judged_commit"] == OLDER and seen["bugbot"] == "reviewed"
-    github.answers(pull([], before=[commit(OLDER, [check("tests", "FAILURE")])]))
-    assert board(capsys, "status", URL)[0] == 1
+    assert code == 0 and seen["judged_commits"] == [OLDER, NEWEST] and seen["bugbot"] == "reviewed"
+    failed = [commit(OLDER, [check("tests", "FAILURE")])]
+    github.answers(pull([check("Cursor Bugbot", "SUCCESS")], before=failed))
+    code, seen = board(capsys, "status", URL)
+    assert code == 1 and seen["bugbot"] == "reviewed" and seen["blockers"] == ["failed: tests"]
+    github.answers(pull([check("tests", "SUCCESS")], before=failed))
+    assert board(capsys, "status", URL)[0] == 0
 
 
 def test_what_else_is_in_the_way(github: FakeGitHub, clock: list[float], capsys: pytest.CaptureFixture[str]) -> None:
@@ -281,7 +302,7 @@ def test_wait_rides_out_a_dropped_connection_and_gives_up_in_the_end(github: Fak
     assert capsys.readouterr().err.startswith("error: gh api: connection reset")
     github.answers(pull([check("tests", None)]))
     assert tool.main(["wait", URL, "--timeout", "2"]) == 1
-    assert "still waiting after 2 min: tests (pending)" in capsys.readouterr().err
+    assert "still waiting after 2 min: not finished: tests" in capsys.readouterr().err
 
 
 def test_a_commit_that_is_only_here_counts_as_open(

@@ -12,11 +12,12 @@ Everything is about the pull request's newest commit, because a verdict on an ol
 
 - `wait` always gives GitHub SETTLE_SECONDS to show the new commit and start its checks, and then wants two equal reads
   in a row. Before that, "no check is pending" can mean that none has started.
-- A check that ran on each of the repo's last merged pull requests and is not here yet is `not started`, which is
-  pending: GitHub has taken 9 minutes to create one. In a repo with fewer than HISTORY_NEEDED such pull requests, a check
-  later than SETTLE_SECONDS is not expected and so not waited for.
-- A commit without any check is not clear. One that changes only docs/generated/ (the docs workflow pushes it, and GitHub
-  starts no checks for it) is judged by the commit before it, and the board says so.
+- A check that most of the repo's last merged pull requests had and that is not here yet is `not started`, which is in the
+  way: GitHub has taken 9 minutes to create one. `wait` gives it LATE_SECONDS, and none when a conflict or a failed check
+  is already known. Cursor's checks are never expected like this: they come at once or not at all. In a repo with fewer
+  than HISTORY_NEEDED such pull requests, nothing is expected, and a check later than SETTLE_SECONDS is missed.
+- A commit without any check is not clear. When the newest commit changes only docs/generated/ (the docs workflow pushes
+  it, and GitHub starts no workflow for it), the checks and review of the commit before it count too, and the board says so.
 - A finished Bugbot check is not a review. It also finishes, as neutral, when Cursor's usage limit stopped it. Bugbot
   counts as having reviewed when it left a review on the judged commit or its check succeeded there.
 - A commit that is only in this checkout was never reviewed, so it counts as open.
@@ -42,6 +43,7 @@ from typing import Any
 
 POLL_SECONDS = 20.0
 SETTLE_SECONDS = 90.0
+LATE_SECONDS = 15 * 60.0
 CONFLICTS_SECONDS = 4.0
 DEFAULT_TIMEOUT_MINUTES = 30.0
 GH_TIMEOUT_SECONDS = 60
@@ -52,6 +54,7 @@ GENERATED_DOCS = "docs/generated/"
 FILES_PER_PAGE = 300  # GitHub lists a commit's files up to this many at a time
 
 BUGBOT_CHECK = "Cursor Bugbot"
+CURSOR = "Cursor "  # how the names of all its checks begin
 BUGBOT_REVIEW = "<!-- BUGBOT_REVIEW -->"
 BUGBOT_STALE = "<!-- BUGBOT_REVIEW_STALE -->"
 BUGBOT_LIMIT = "Bugbot couldn't run"
@@ -224,10 +227,12 @@ def read_checks(contexts: list[dict[str, Any]]) -> dict[str, str]:
 
 
 def usual_checks(merged: list[dict[str, Any]], url: str) -> set[str]:
-    """The checks that ran on every recently merged pull request, leaving out those whose newest commit had none."""
+    """The checks, Cursor's aside, that most recently merged pull requests had, leaving out those whose newest commit had none."""
     ran = [set(read_checks(contexts_of(one["commits"]["nodes"][0]["commit"]))) for one in merged if one["url"] != url and one["commits"]["nodes"]]
     ran = [names for names in ran if names]
-    return set.intersection(*ran) if len(ran) >= HISTORY_NEEDED else set()
+    if len(ran) < HISTORY_NEEDED:
+        return set()
+    return {name for name in set().union(*ran) if not name.startswith(CURSOR) and 2 * sum(name in names for names in ran) > len(ran)}
 
 
 def changes_only_generated_docs(repo: str, commit: str) -> bool:
@@ -262,11 +267,11 @@ def read_threads(pull: dict[str, Any]) -> list[dict[str, Any]]:
     return threads
 
 
-def read_remarks(pull: dict[str, Any], judged: str) -> list[dict[str, Any]]:
+def read_remarks(pull: dict[str, Any], judged: list[str]) -> list[dict[str, Any]]:
     """What was said outside threads. A bot's review of an older commit is left out; a person's still counts."""
     remarks = [{"author": login(item), "text": plain(item), "url": item["url"], "older_commit": False} for item in pull["comments"]["nodes"]]
     for item in pull["reviews"]["nodes"]:
-        older = (item["commit"] or {}).get("oid") not in (judged, pull["headRefOid"])
+        older = (item["commit"] or {}).get("oid") not in judged
         if not (older and is_bot(item)):
             remarks.append({"author": login(item), "text": plain(item), "url": item["url"], "older_commit": older})
     return [remark for remark in remarks if remark["text"]]
@@ -279,14 +284,17 @@ def read_board(owner: str, name: str, number: int) -> dict[str, Any]:
     commits = [node["commit"] for node in pull["commits"]["nodes"]]
     if not commits or commits[-1]["oid"] != pull["headRefOid"]:
         raise ReadError(f"GitHub has not caught up with the newest commit. Run again: lm-pr-review status {pull['url']}")
-    judged = commits[-1]
-    if len(commits) > 1 and not contexts_of(judged) and changes_only_generated_docs(f"{owner}/{name}", judged["oid"]):
-        judged = commits[0]
-    rollup = judged["statusCheckRollup"]
-    pages = [pull["reviewThreads"], *(thread["comments"] for thread in pull["reviewThreads"]["nodes"]), *([rollup["contexts"]] if rollup else [])]
-    if any(page["pageInfo"]["hasNextPage"] for page in pages):
+    judged = commits[-1:]
+    if len(commits) > 1 and set(read_checks(contexts_of(commits[0]))) - set(read_checks(contexts_of(commits[1]))):
+        if changes_only_generated_docs(f"{owner}/{name}", commits[1]["oid"]):
+            judged = commits
+    rollups = [commit["statusCheckRollup"]["contexts"] for commit in judged if commit["statusCheckRollup"]]
+    if any(page["pageInfo"]["hasNextPage"] for page in [pull["reviewThreads"], *(one["comments"] for one in pull["reviewThreads"]["nodes"]), *rollups]):
         raise UserError(f"more than 100 checks, review threads or comments in one, which this tool does not read. Open: {pull['url']}")
-    checks = read_checks(contexts_of(judged))
+    checks: dict[str, str] = {}
+    for commit in judged:
+        checks.update(read_checks(contexts_of(commit)))  # the newest commit's own result wins
+    verdicts = [bugbot_verdict(pull, commit["oid"], contexts_of(commit)) for commit in reversed(judged)]
     if pull["state"] == "OPEN":
         for missing in sorted(usual_checks(repository["pullRequests"]["nodes"], pull["url"]) - set(checks)):
             checks[missing] = NOT_STARTED
@@ -295,14 +303,14 @@ def read_board(owner: str, name: str, number: int) -> dict[str, Any]:
         "title": pull["title"],
         "state": "draft" if pull["isDraft"] and pull["state"] == "OPEN" else pull["state"].lower(),
         "commit": pull["headRefOid"],
-        "judged_commit": judged["oid"],
+        "judged_commits": [commit["oid"] for commit in judged],
         "unpushed": unpushed_commit(f"{owner}/{name}", pull["headRefName"], pull["headRefOid"]),
         "mergeable": pull["mergeable"].lower() if pull["state"] == "OPEN" else None,  # GitHub stops working it out after that
         "changes_requested_by": [login(review) for review in pull["latestOpinionatedReviews"]["nodes"] if review["state"] == "CHANGES_REQUESTED"],
         "checks": checks,
-        "bugbot": bugbot_verdict(pull, judged["oid"], contexts_of(judged)),
+        "bugbot": next((one for one in ("pending", "reviewed") if one in verdicts), next((one for one in verdicts if one != "absent"), "absent")),
         "threads": read_threads(pull),
-        "remarks": read_remarks(pull, judged["oid"]),
+        "remarks": read_remarks(pull, [commit["oid"] for commit in judged]),
         "older_remarks_not_read": any(pull[kind]["pageInfo"]["hasPreviousPage"] for kind in ("comments", "reviews")),
     }
     blockers = find_blockers(board)
@@ -316,7 +324,9 @@ def find_blockers(board: dict[str, Any]) -> list[tuple[str, str]]:
     """Everything in the way, most urgent first, each with the step that removes it."""
     url, checks = board["pull_request"], board["checks"]
     failed = [check for check, result in checks.items() if result not in (*FINE, *UNFINISHED)]
-    unfinished = [check for check, result in checks.items() if result in UNFINISHED]
+    unfinished = [check for check, result in checks.items() if result == "pending"]
+    absent = [check for check, result in checks.items() if result == NOT_STARTED]
+    by_hand = "if none comes, push again or run the repo's whole suite yourself"
     found = [
         (board["state"] == "closed", "closed without merging", "nothing, or reopen it"),
         (board["unpushed"], "a commit that is not pushed", "git pull --rebase, git push, then: lm-pr-review wait"),
@@ -333,7 +343,8 @@ def find_blockers(board: dict[str, Any]) -> list[tuple[str, str]]:
             "make the changes, then ask that reviewer to look again",
         ),
         (unfinished, f"not finished: {', '.join(unfinished)}", f"lm-pr-review wait {url}"),
-        (not checks, "no check has run on this commit", f"lm-pr-review wait {url}; if none comes, run the repo's whole suite yourself"),
+        (absent, f"not started, though most merged pull requests had it: {', '.join(absent)}", f"lm-pr-review wait {url}; {by_hand}"),
+        (not checks, "no check has run on this commit", f"lm-pr-review wait {url}; {by_hand}"),
         (board["mergeable"] == "unknown", "GitHub has not worked out yet whether it conflicts", f"lm-pr-review wait {url}"),
         (board["state"] == "draft", "a draft", f"when it is ready: gh pr ready {url}"),
     ]
@@ -351,7 +362,12 @@ def next_step(board: dict[str, Any], blockers: list[tuple[str, str]]) -> str:
 
 
 def is_settled(board: dict[str, Any], before: dict[str, Any] | None, waited: float) -> bool:
-    if any(result in UNFINISHED for result in board["checks"].values()) or board["mergeable"] == "unknown":
+    results = set(board["checks"].values())
+    if "pending" in results or board["mergeable"] == "unknown":
+        return False
+    # GitHub starts no pull-request workflow on a conflict, and a failure needs a new push whatever comes later.
+    known_bad = board["mergeable"] == "conflicting" or bool(results - {*FINE, *UNFINISHED})
+    if NOT_STARTED in results and not known_bad and waited < LATE_SECONDS:
         return False
     same = before is not None and (before["commit"], before["checks"]) == (board["commit"], board["checks"])
     return same and waited >= SETTLE_SECONDS
@@ -375,8 +391,7 @@ def wait_for_board(owner: str, name: str, number: int, timeout_minutes: float) -
                 return board
             before = board
             if waited >= timeout_minutes * 60:
-                pending = [f"{check} ({result})" for check, result in board["checks"].items() if result in UNFINISHED]
-                left = ", ".join(pending) or "; ".join(board["blockers"]) or "too short a wait to be sure that every check has started"
+                left = "; ".join(board["blockers"]) or "too short a wait to be sure that every check has started"
                 raise UserError(f"still waiting after {timeout_minutes:g} min: {left}. Run: gh pr checks {board['pull_request']}")
         time.sleep(POLL_SECONDS)
 
@@ -413,8 +428,8 @@ def print_board(board: dict[str, Any]) -> None:
     print(f"{board['title']}\n{board['pull_request']}  {board['state']}  commit {board['commit'][:8]}")
     if board["unpushed"]:
         print(f"not pushed: {board['unpushed'][:8]}, so nothing below is about it")
-    if board["judged_commit"] != board["commit"]:
-        print(f"the newest commit changes only {GENERATED_DOCS} and has no checks; checks and Bugbot are those of {board['judged_commit'][:8]}")
+    if len(board["judged_commits"]) > 1:
+        print(f"the newest commit changes only {GENERATED_DOCS}, so the checks and review of {board['judged_commits'][0][:8]} count too")
     print("checks: " + (", ".join(f"{check} {result}" for check, result in board["checks"].items()) or "none"))
     print(f"bugbot: {board['bugbot']}")
     print(f"open threads: {len(board['threads'])}")

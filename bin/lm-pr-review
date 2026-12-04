@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# lm-pr-review: wait for a pull request's checks and review, list what is open, answer it (tools/lm_pr_review.py says how).
+#   lm-pr-review status [PR] [--json]
+#   lm-pr-review wait [PR] [--timeout MINUTES] [--json]
+#   lm-pr-review answer PR COMMENT_ID --body TEXT [--keep-open] [--dry-run] [--json]
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
+exec python3 -B "$HERE/../tools/lm_pr_review.py" "$@"

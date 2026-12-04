@@ -10,15 +10,21 @@ beside a thread. The tool never merges, approves or closes anything: it reports,
 
 Everything is about the pull request's newest commit, because a verdict on an older one says nothing about the fix:
 
-- `wait` gives GitHub SETTLE_SECONDS after a push to show the new commit and to start its checks. Before that,
-  "no check is pending" can mean that none has started.
+- `wait` always gives GitHub SETTLE_SECONDS to show the new commit and start its checks, and then wants two equal reads
+  in a row. Before that, "no check is pending" can mean that none has started.
+- A check that ran on each of the repo's last merged pull requests and is not here yet is `not started`, which is
+  pending: GitHub has taken 9 minutes to create one. In a repo with fewer than HISTORY_NEEDED such pull requests, a check
+  later than SETTLE_SECONDS is not expected and so not waited for.
+- A commit without any check is not clear. One that changes only docs/generated/ (the docs workflow pushes it, and GitHub
+  starts no checks for it) is judged by the commit before it, and the board says so.
 - A finished Bugbot check is not a review. It also finishes, as neutral, when Cursor's usage limit stopped it. Bugbot
-  counts as having reviewed when it left a review on the newest commit or its check succeeded there.
+  counts as having reviewed when it left a review on the judged commit or its check succeeded there.
 - A commit that is only in this checkout was never reviewed, so it counts as open.
 
-Exit 0: nothing pending, failed or open. Exit 1 without `error:`: something is, and the board names it. Exit 1 with
-`error:` on standard error: the tool could not find out. A review that Bugbot could not do does not change the exit
-code, since waiting does not bring it; the board says so and the agent reviews the change another way.
+Exit 0: nothing is in the way, and `blockers` is empty. Exit 1 without `error:`: something is pending, failed or open (a
+draft, a closed pull request and a reviewer's request for changes too), and the board names it. Exit 1 with `error:` on
+standard error: the tool could not find out. A review that Bugbot did not do does not change the exit code, since waiting
+does not bring it; `bugbot` and `next` say so and the agent reviews the change another way.
 
 Standard library and `gh` only, and it runs on Python 3.9, as lm_sync.py does.
 """
@@ -27,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -35,10 +42,14 @@ from typing import Any
 
 POLL_SECONDS = 20.0
 SETTLE_SECONDS = 90.0
+CONFLICTS_SECONDS = 4.0
 DEFAULT_TIMEOUT_MINUTES = 30.0
 GH_TIMEOUT_SECONDS = 60
 FAILED_READS_ALLOWED = 3  # in a row, while waiting: a dropped connection should not end a long wait
-REMARK_CHARACTERS = 300
+REMARK_CHARACTERS = 300  # on the board; --json has the whole text
+HISTORY_NEEDED = 3
+GENERATED_DOCS = "docs/generated/"
+FILES_PER_PAGE = 300  # GitHub lists a commit's files up to this many at a time
 
 BUGBOT_CHECK = "Cursor Bugbot"
 BUGBOT_REVIEW = "<!-- BUGBOT_REVIEW -->"
@@ -46,32 +57,47 @@ BUGBOT_STALE = "<!-- BUGBOT_REVIEW_STALE -->"
 BUGBOT_LIMIT = "Bugbot couldn't run"
 RESULTS = {"SUCCESS": "pass", "NEUTRAL": "skipped", "SKIPPED": "skipped"}  # any other finished result is a failure
 FINE = ("pass", "skipped")
+NOT_STARTED = "not started"
+UNFINISHED = ("pending", NOT_STARTED)
 MARKUP = re.compile(r"</?(?:h[1-6]|p|br|a|b|i|summary|details|blockquote|picture|source|img)(?:\s[^>]*)?/?>")  # never `Vec<String>` in a finding
 PULL_REQUEST_URL = re.compile(r"https://[^/]+/([^/]+)/([^/]+)/pull/(\d+)")
 
-QUERY = """
+CHECKS = """
+fragment checks on Commit { oid statusCheckRollup { contexts(first: 100) {
+  pageInfo { hasNextPage }
+  nodes {
+    __typename
+    ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { event workflow { id name } } } }
+    ... on StatusContext { context state createdAt }
+  }
+} } }
+"""
+QUERY = (
+    """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      url title state mergeable headRefOid headRefName
+      url title state isDraft mergeable headRefOid headRefName
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
-        nodes { id isResolved isOutdated path line comments(first: 50) { nodes { databaseId author { login } body } } }
-      }
-      comments(last: 30) { nodes { author { login } body } }
-      reviews(last: 50) { nodes { author { login } body commit { oid } } }
-      commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-        pageInfo { hasNextPage }
         nodes {
-          __typename
-          ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
-          ... on StatusContext { context state createdAt }
+          id isResolved isOutdated path line
+          comments(first: 100) { pageInfo { hasNextPage } nodes { databaseId author { __typename login } body } }
         }
-      } } } } }
+      }
+      comments(last: 100) { pageInfo { hasPreviousPage } nodes { url author { __typename login } body } }
+      reviews(last: 100) { pageInfo { hasPreviousPage } nodes { url author { __typename login } body commit { oid } } }
+      latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } } }
+      commits(last: 2) { nodes { commit { ...checks } } }
+    }
+    pullRequests(first: 6, states: MERGED, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { url commits(last: 1) { nodes { commit { ...checks } } } }
     }
   }
 }
 """
+    + CHECKS
+)
 REPLY = """
 mutation($thread: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, body: $body}) { comment { url } }
@@ -105,12 +131,19 @@ def gh(*arguments: str) -> str:
     return done.stdout
 
 
+def parsed(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        raise ReadError("GitHub's answer could not be read. Run: gh auth status") from None
+
+
 def graphql(query: str, **variables: Any) -> dict[str, Any]:
     fields: list[str] = []
     for key, value in variables.items():
         # -F turns a value into a number and reads a file for "@name"; text a person wrote must go through -f.
         fields += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    data: dict[str, Any] = json.loads(gh("api", "graphql", "-f", f"query={query}", *fields))["data"]
+    data: dict[str, Any] = parsed(gh("api", "graphql", "-f", f"query={query}", *fields))["data"]
     return data
 
 
@@ -118,7 +151,7 @@ def find_pull_request(given: str | None) -> tuple[str, str, int]:
     """Owner, repo and number of the pull request `given` names, or of the current branch's."""
     match = PULL_REQUEST_URL.match(given or "")
     if match is None:
-        url = json.loads(gh("pr", "view", *([given] if given else []), "--json", "url"))["url"]
+        url = parsed(gh("pr", "view", *([given] if given else []), "--json", "url"))["url"]
         match = PULL_REQUEST_URL.match(url)
     if match is None:
         raise UserError(f"{given!r} is not a pull request. Run: gh pr list")
@@ -136,48 +169,79 @@ def unpushed_commit(repo: str, branch: str, newest: str) -> str | None:
     if not re.search(rf"[:/]{re.escape(repo)}$", remote, re.IGNORECASE) or git("branch", "--show-current") != branch:
         return None
     here = git("rev-parse", "HEAD")
-    if here == newest or not git("rev-list", "--max-count=1", f"{newest}..{here}"):
-        # Nothing here that GitHub lacks; or GitHub's commit is unknown here, and then this checkout is the older one.
-        return None
-    return here
+    # Not fetched yet (the docs workflow pushes to the branch too): then compare with what was last seen on GitHub.
+    lacking = [f"{newest}..{here}"] if git("cat-file", "-t", newest) else [here, "--not", "--remotes=origin"]
+    return here if here != newest and git("rev-list", "--max-count=1", *lacking) else None
 
 
-def plain(body: str) -> str:
-    """A comment's words, without the hidden markers, folded sections and buttons that bots add."""
-    for pattern in (r"<!-- LOCATIONS START.*?LOCATIONS END -->", r"<!--.*?-->", r"<details>.*?</details>", r"<div>.*?</div>", r"<su[bp]>.*?</su[bp]>"):
+def plain(item: dict[str, Any]) -> str:
+    """A comment's words, without the hidden markers, and without the folded sections and buttons that bots add."""
+    body = str(item["body"])
+    patterns = [r"<!-- LOCATIONS START.*?LOCATIONS END -->", r"<!--.*?-->"]
+    if is_bot(item):
+        patterns += [r"<details>.*?</details>", r"<div>.*?</div>", r"<su[bp]>.*?</su[bp]>"]
+    for pattern in patterns:
         body = re.sub(pattern, "", body, flags=re.DOTALL)
     return re.sub(r"\n\s*\n+", "\n", MARKUP.sub("", body)).strip()
+
+
+def is_bot(item: dict[str, Any]) -> bool:
+    return (item["author"] or {}).get("__typename") == "Bot"
 
 
 def login(item: dict[str, Any]) -> str:
     return str((item["author"] or {}).get("login", "ghost"))
 
 
+def contexts_of(commit: dict[str, Any]) -> list[dict[str, Any]]:
+    rollup = commit["statusCheckRollup"]
+    return list(rollup["contexts"]["nodes"]) if rollup else []
+
+
 def read_checks(contexts: list[dict[str, Any]]) -> dict[str, str]:
     """The newest run of each check: `pending`, `pass`, `skipped`, or GitHub's word for what went wrong."""
-    newest: dict[str, tuple[str, str]] = {}
+    newest: dict[tuple[str, ...], tuple[str, str]] = {}
     for item in contexts:
         if item["__typename"] == "StatusContext":
-            name, started, state = item["context"], item["createdAt"] or "", item["state"]
+            key, started, state = (item["context"], "status"), item["createdAt"] or "", item["state"]
             result = "pending" if state in ("PENDING", "EXPECTED") else state
         else:
-            workflow = ((item["checkSuite"] or {}).get("workflowRun") or {}).get("workflow") or {}
+            # One workflow started by a push and by the pull request is two checks: the one must not hide the other.
+            run = (item["checkSuite"] or {}).get("workflowRun") or {}
+            workflow = run.get("workflow") or {}
             name = f"{workflow['name']} / {item['name']}" if workflow else item["name"]
+            key = (name, "run", workflow.get("id", ""), run.get("event", ""))
             started = item["startedAt"] or "9"  # not started yet: newer than any run that has
             result = item["conclusion"] if item["status"] == "COMPLETED" else "pending"
         result = RESULTS.get(result, str(result).lower())
-        if name not in newest or started >= newest[name][0]:
-            newest[name] = (started, result)
-    return {name: result for name, (_, result) in sorted(newest.items())}
+        if key not in newest or started >= newest[key][0]:
+            newest[key] = (started, result)
+    checks: dict[str, str] = {}
+    for key, (_, result) in sorted(newest.items()):
+        same_name = sum(1 for other in checks if other == key[0] or other.startswith(f"{key[0]} ("))
+        checks[f"{key[0]} ({same_name + 1})" if same_name else key[0]] = result
+    return checks
 
 
-def bugbot_verdict(pull: dict[str, Any], contexts: list[dict[str, Any]]) -> str:
+def usual_checks(merged: list[dict[str, Any]], url: str) -> set[str]:
+    """The checks that ran on every recently merged pull request, leaving out those whose newest commit had none."""
+    ran = [set(read_checks(contexts_of(one["commits"]["nodes"][0]["commit"]))) for one in merged if one["url"] != url and one["commits"]["nodes"]]
+    ran = [names for names in ran if names]
+    return set.intersection(*ran) if len(ran) >= HISTORY_NEEDED else set()
+
+
+def changes_only_generated_docs(repo: str, commit: str) -> bool:
+    files = [file["filename"] for file in parsed(gh("api", f"repos/{repo}/commits/{commit}?per_page={FILES_PER_PAGE}")).get("files", [])]
+    return 0 < len(files) < FILES_PER_PAGE and all(file.startswith(GENERATED_DOCS) for file in files)
+
+
+def bugbot_verdict(pull: dict[str, Any], commit: str, contexts: list[dict[str, Any]]) -> str:
     """`reviewed`, `pending`, `absent` (no Bugbot on this commit), or why it did not review."""
     runs = [item for item in contexts if item.get("name") == BUGBOT_CHECK]
     if any(run["status"] != "COMPLETED" for run in runs):
         return "pending"
     for review in pull["reviews"]["nodes"]:
-        if BUGBOT_REVIEW in review["body"] and BUGBOT_STALE not in review["body"] and (review["commit"] or {}).get("oid") == pull["headRefOid"]:
+        if BUGBOT_REVIEW in review["body"] and BUGBOT_STALE not in review["body"] and (review["commit"] or {}).get("oid") == commit:
             return "reviewed"
     if any(run["conclusion"] == "SUCCESS" for run in runs):
         return "reviewed"
@@ -187,68 +251,116 @@ def bugbot_verdict(pull: dict[str, Any], contexts: list[dict[str, Any]]) -> str:
     return "did not review: Cursor usage limit" if limited else "did not review: no review on this commit"
 
 
-def read_board(owner: str, name: str, number: int) -> dict[str, Any]:
-    """Where the pull request stands now."""
-    pull = graphql(QUERY, owner=owner, name=name, number=number)["repository"]["pullRequest"]
-    rollup = pull["commits"]["nodes"][0]["commit"]["statusCheckRollup"]
-    contexts = rollup["contexts"] if rollup else {"nodes": [], "pageInfo": {"hasNextPage": False}}
-    if contexts["pageInfo"]["hasNextPage"] or pull["reviewThreads"]["pageInfo"]["hasNextPage"]:
-        raise UserError(f"more than 100 checks or review threads, which this tool does not read. Open: {pull['url']}")
+def read_threads(pull: dict[str, Any]) -> list[dict[str, Any]]:
     threads = []
     for thread in pull["reviewThreads"]["nodes"]:
         comments = thread["comments"]["nodes"]
         if not thread["isResolved"] and comments:
             where = f"{thread['path']}:{thread['line']}" if thread["line"] else thread["path"]
-            said = [{"author": login(comment), "text": plain(comment["body"])} for comment in comments]
+            said = [{"author": login(comment), "text": plain(comment)} for comment in comments]
             threads.append({"id": comments[0]["databaseId"], "thread": thread["id"], "where": where, "outdated": thread["isOutdated"], "comments": said})
-    said_on_newest = [review for review in pull["reviews"]["nodes"] if (review["commit"] or {}).get("oid") == pull["headRefOid"]]
-    remarks = [{"author": login(item), "text": plain(item["body"])[:REMARK_CHARACTERS]} for item in pull["comments"]["nodes"] + said_on_newest]
-    checks = read_checks(contexts["nodes"])
+    return threads
+
+
+def read_remarks(pull: dict[str, Any], judged: str) -> list[dict[str, Any]]:
+    """What was said outside threads. A bot's review of an older commit is left out; a person's still counts."""
+    remarks = [{"author": login(item), "text": plain(item), "url": item["url"], "older_commit": False} for item in pull["comments"]["nodes"]]
+    for item in pull["reviews"]["nodes"]:
+        older = (item["commit"] or {}).get("oid") not in (judged, pull["headRefOid"])
+        if not (older and is_bot(item)):
+            remarks.append({"author": login(item), "text": plain(item), "url": item["url"], "older_commit": older})
+    return [remark for remark in remarks if remark["text"]]
+
+
+def read_board(owner: str, name: str, number: int) -> dict[str, Any]:
+    """Where the pull request stands now."""
+    repository = graphql(QUERY, owner=owner, name=name, number=number)["repository"]
+    pull = repository["pullRequest"]
+    commits = [node["commit"] for node in pull["commits"]["nodes"]]
+    if not commits or commits[-1]["oid"] != pull["headRefOid"]:
+        raise ReadError(f"GitHub has not caught up with the newest commit. Run again: lm-pr-review status {pull['url']}")
+    judged = commits[-1]
+    if len(commits) > 1 and not contexts_of(judged) and changes_only_generated_docs(f"{owner}/{name}", judged["oid"]):
+        judged = commits[0]
+    rollup = judged["statusCheckRollup"]
+    pages = [pull["reviewThreads"], *(thread["comments"] for thread in pull["reviewThreads"]["nodes"]), *([rollup["contexts"]] if rollup else [])]
+    if any(page["pageInfo"]["hasNextPage"] for page in pages):
+        raise UserError(f"more than 100 checks, review threads or comments in one, which this tool does not read. Open: {pull['url']}")
+    checks = read_checks(contexts_of(judged))
+    if pull["state"] == "OPEN":
+        for missing in sorted(usual_checks(repository["pullRequests"]["nodes"], pull["url"]) - set(checks)):
+            checks[missing] = NOT_STARTED
     board = {
         "pull_request": pull["url"],
         "title": pull["title"],
-        "state": pull["state"].lower(),
+        "state": "draft" if pull["isDraft"] and pull["state"] == "OPEN" else pull["state"].lower(),
         "commit": pull["headRefOid"],
+        "judged_commit": judged["oid"],
         "unpushed": unpushed_commit(f"{owner}/{name}", pull["headRefName"], pull["headRefOid"]),
-        "conflicts": pull["mergeable"] == "CONFLICTING",
+        "mergeable": pull["mergeable"].lower() if pull["state"] == "OPEN" else None,  # GitHub stops working it out after that
+        "changes_requested_by": [login(review) for review in pull["latestOpinionatedReviews"]["nodes"] if review["state"] == "CHANGES_REQUESTED"],
         "checks": checks,
-        "bugbot": bugbot_verdict(pull, contexts["nodes"]),
-        "threads": threads,
-        "remarks": [remark for remark in remarks if remark["text"]],
+        "bugbot": bugbot_verdict(pull, judged["oid"], contexts_of(judged)),
+        "threads": read_threads(pull),
+        "remarks": read_remarks(pull, judged["oid"]),
+        "older_remarks_not_read": any(pull[kind]["pageInfo"]["hasPreviousPage"] for kind in ("comments", "reviews")),
     }
-    board["clear"] = not (board["unpushed"] or board["conflicts"] or threads or any(result not in FINE for result in checks.values()))
-    board["next"] = next_step(board, number)
+    blockers = find_blockers(board)
+    board["blockers"] = [what for what, _ in blockers]
+    board["clear"] = not blockers
+    board["next"] = next_step(board, blockers)
     return board
 
 
-def next_step(board: dict[str, Any], number: int) -> str:
-    if board["state"] != "open":
-        return f"nothing: the pull request is {board['state']}"
-    if board["unpushed"]:
-        return "git push, then: lm-pr-review wait"
-    if board["conflicts"]:
-        return "merge the base branch into this one and settle the conflicts"
-    if any(result not in (*FINE, "pending") for result in board["checks"].values()):
-        return f"read the failed check: gh pr checks {number}"
-    if board["threads"]:
-        return f"fix each thread or say why not: lm-pr-review answer {board['pull_request']} {board['threads'][0]['id']} --body TEXT"
-    if "pending" in board["checks"].values():
-        return f"lm-pr-review wait {board['pull_request']}"
-    if board["bugbot"].startswith("did not review"):
-        return "review the change another way; Bugbot did not"
+def find_blockers(board: dict[str, Any]) -> list[tuple[str, str]]:
+    """Everything in the way, most urgent first, each with the step that removes it."""
+    url, checks = board["pull_request"], board["checks"]
+    failed = [check for check, result in checks.items() if result not in (*FINE, *UNFINISHED)]
+    unfinished = [check for check, result in checks.items() if result in UNFINISHED]
+    found = [
+        (board["state"] == "closed", "closed without merging", "nothing, or reopen it"),
+        (board["unpushed"], "a commit that is not pushed", "git pull --rebase, git push, then: lm-pr-review wait"),
+        (board["mergeable"] == "conflicting", "conflicts with the base branch", "merge the base branch into this one and settle the conflicts"),
+        (failed, f"failed: {', '.join(failed)}", f"read the failed check: gh pr checks {url}"),
+        (
+            board["threads"],
+            f"open threads: {len(board['threads'])}",
+            f"fix each thread or say why not: lm-pr-review answer {url} {board['threads'][0]['id'] if board['threads'] else ''} --body TEXT",
+        ),
+        (
+            board["changes_requested_by"],
+            f"changes requested by {', '.join(board['changes_requested_by'])}",
+            "make the changes, then ask that reviewer to look again",
+        ),
+        (unfinished, f"not finished: {', '.join(unfinished)}", f"lm-pr-review wait {url}"),
+        (not checks, "no check has run on this commit", f"lm-pr-review wait {url}; if none comes, run the repo's whole suite yourself"),
+        (board["mergeable"] == "unknown", "GitHub has not worked out yet whether it conflicts", f"lm-pr-review wait {url}"),
+        (board["state"] == "draft", "a draft", f"when it is ready: gh pr ready {url}"),
+    ]
+    return [(what, step) for there, what, step in found if there]
+
+
+def next_step(board: dict[str, Any], blockers: list[tuple[str, str]]) -> str:
+    if board["state"] == "merged":
+        return "nothing: the pull request is merged"
+    if blockers:
+        return blockers[0][1]
+    if board["bugbot"] != "reviewed":
+        return "review the change another way, since Bugbot did not; then read the remarks and merge by the repo's ## Merging rule"
     return "read the remarks, then merge by the repo's ## Merging rule"
 
 
-def is_settled(board: dict[str, Any], waited: float) -> bool:
-    if "pending" in board["checks"].values():
+def is_settled(board: dict[str, Any], before: dict[str, Any] | None, waited: float) -> bool:
+    if any(result in UNFINISHED for result in board["checks"].values()) or board["mergeable"] == "unknown":
         return False
-    started = bool(board["checks"]) and board["bugbot"] != "absent" and not board["unpushed"]
-    return started or waited >= SETTLE_SECONDS
+    same = before is not None and (before["commit"], before["checks"]) == (board["commit"], board["checks"])
+    return same and waited >= SETTLE_SECONDS
 
 
 def wait_for_board(owner: str, name: str, number: int, timeout_minutes: float) -> dict[str, Any]:
     began = time.monotonic()
     failed_reads = 0
+    before: dict[str, Any] | None = None
     while True:
         waited = time.monotonic() - began
         try:
@@ -259,11 +371,13 @@ def wait_for_board(owner: str, name: str, number: int, timeout_minutes: float) -
             if failed_reads > FAILED_READS_ALLOWED:
                 raise
         else:
-            if board["state"] != "open" or is_settled(board, waited):
+            if board["state"] in ("merged", "closed") or is_settled(board, before, waited):
                 return board
+            before = board
             if waited >= timeout_minutes * 60:
-                pending = [check for check, result in board["checks"].items() if result == "pending"]
-                raise UserError(f"still pending after {timeout_minutes:g} min: {', '.join(pending) or 'the first check'}. Run: gh pr checks {number}")
+                pending = [f"{check} ({result})" for check, result in board["checks"].items() if result in UNFINISHED]
+                left = ", ".join(pending) or "; ".join(board["blockers"]) or "too short a wait to be sure that every check has started"
+                raise UserError(f"still waiting after {timeout_minutes:g} min: {left}. Run: gh pr checks {board['pull_request']}")
         time.sleep(POLL_SECONDS)
 
 
@@ -276,7 +390,12 @@ def answer(owner: str, name: str, number: int, comment: int, body: str, keep_ope
         raise UserError(f"no open thread {comment} on {board['pull_request']}. Run: lm-pr-review status {board['pull_request']}")
     result = {"thread": comment, "where": thread["where"], "replied": not dry_run, "resolved": not (keep_open or dry_run), "dry_run": dry_run}
     if not dry_run:
-        result["reply"] = graphql(REPLY, thread=thread["thread"], body=body)["addPullRequestReviewThreadReply"]["comment"]["url"]
+        try:
+            result["reply"] = graphql(REPLY, thread=thread["thread"], body=body)["addPullRequestReviewThreadReply"]["comment"]["url"]
+        except ReadError as problem:
+            raise UserError(
+                f"the reply may or may not be posted: {problem}. Look before answering again: lm-pr-review status {board['pull_request']}"
+            ) from None
         if not keep_open:
             try:
                 graphql(RESOLVE, thread=thread["thread"])
@@ -294,8 +413,8 @@ def print_board(board: dict[str, Any]) -> None:
     print(f"{board['title']}\n{board['pull_request']}  {board['state']}  commit {board['commit'][:8]}")
     if board["unpushed"]:
         print(f"not pushed: {board['unpushed'][:8]}, so nothing below is about it")
-    if board["conflicts"]:
-        print("conflicts with the base branch")
+    if board["judged_commit"] != board["commit"]:
+        print(f"the newest commit changes only {GENERATED_DOCS} and has no checks; checks and Bugbot are those of {board['judged_commit'][:8]}")
     print("checks: " + (", ".join(f"{check} {result}" for check, result in board["checks"].items()) or "none"))
     print(f"bugbot: {board['bugbot']}")
     print(f"open threads: {len(board['threads'])}")
@@ -306,8 +425,12 @@ def print_board(board: dict[str, Any]) -> None:
     if board["remarks"]:
         print("\nremarks outside threads:")
         for remark in board["remarks"]:
-            print(f"  {remark['author']}: " + " ".join(remark["text"].split()))
-    print(f"\nnext: {board['next']}")
+            text = " ".join(remark["text"].split())
+            cut = f"{text[:REMARK_CHARACTERS]}… (cut; all of it: {remark['url']})" if len(text) > REMARK_CHARACTERS else text
+            print(f"  {remark['author']}{' (on an older commit)' if remark['older_commit'] else ''}: {cut}")
+    if board["older_remarks_not_read"]:
+        print(f"\nthere are older remarks, not read here: {board['pull_request']}")
+    print(f"\nin the way: {'; '.join(board['blockers']) or 'nothing'}\nnext: {board['next']}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -333,24 +456,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run(given: argparse.Namespace) -> int:
+    owner, name, number = find_pull_request(given.pull_request)
+    if given.verb == "answer":
+        code = 0
+        result = answer(owner, name, number, given.comment, given.body, given.keep_open, given.dry_run)
+    else:
+        result = wait_for_board(owner, name, number, given.timeout) if given.verb == "wait" else read_board(owner, name, number)
+        if given.verb == "status" and result["mergeable"] == "unknown":
+            time.sleep(CONFLICTS_SECONDS)  # the first read is what makes GitHub work it out
+            result = read_board(owner, name, number)
+        code = 0 if result["clear"] else 1
+    try:
+        if given.json:
+            print(json.dumps(result))
+        elif given.verb == "answer":
+            done = "would reply" if given.dry_run else "replied and resolved" if result["resolved"] else "replied, left open"
+            print(f"{done}: [{result['thread']}] {result['where']}\nopen threads left: {len(result['open_threads'])}\nnext: {result['next']}")
+        else:
+            print_board(result)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader (`head`) has what it wanted. The exit code still says how the pull request stands.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return code
+
+
 def main(arguments: list[str] | None = None) -> int:
     try:
-        given = build_parser().parse_args(arguments)
-        owner, name, number = find_pull_request(given.pull_request)
-        if given.verb == "answer":
-            result = answer(owner, name, number, given.comment, given.body, given.keep_open, given.dry_run)
-            if given.json:
-                print(json.dumps(result))
-            else:
-                done = "would reply" if given.dry_run else "replied and resolved" if result["resolved"] else "replied, left open"
-                print(f"{done}: [{result['thread']}] {result['where']}\nopen threads left: {len(result['open_threads'])}\nnext: {result['next']}")
-            return 0
-        board = wait_for_board(owner, name, number, given.timeout) if given.verb == "wait" else read_board(owner, name, number)
-        if given.json:
-            print(json.dumps(board))
-        else:
-            print_board(board)
-        return 0 if board["clear"] else 1
+        return run(build_parser().parse_args(arguments))
     except UserError as problem:
         print(f"error: {problem}", file=sys.stderr)
         return 1

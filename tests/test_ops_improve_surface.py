@@ -149,6 +149,16 @@ def test_improve_nightly_clean_is_silent(tmp_path):
     assert len(list((tmp_path / "home/.local/state/metalm/ops/logs").glob("improve-*.log"))) == 1
 
 
+def test_improve_slot_gives_the_run_the_homebrew_folders(tmp_path):
+    script, environment = stand_in(tmp_path)
+    launcher = tmp_path / "checkout/metalm-ops.sh"
+    launcher.write_text(f'#!/bin/bash\necho "$PATH" >> "{tmp_path}/paths"\n')
+    environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"  # what launchd gives a launch agent
+    subprocess.run(["/bin/bash", str(script)], env=environment, check=True)
+    seen = (tmp_path / "paths").read_text().splitlines()
+    assert seen == ["/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"] * 2
+
+
 def test_improve_nightly_failures_alert_once_and_continue(tmp_path):
     script, environment = stand_in(tmp_path, ("doctor", "improve run"))
     subprocess.run(["/bin/bash", str(script)], env=environment, check=False)

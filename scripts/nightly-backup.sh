@@ -1,6 +1,6 @@
 #!/bin/bash
 # Nightly backup (launchd, 03:30; the hour lives only in the plist that `metalm-ops schedule print backup` writes).
-# Steps: doctor, local copies, B2 off-site, status with alert, then the Mac's other nightly jobs, one after
+# Steps: doctor, local copies, B2 off-site, checkouts level with GitHub, status with alert, then the Mac's other nightly jobs, one after
 # another (`metalm-ops chain`, ops.toml [backup] then). Every step is attempted (no set -e);
 # the backup's own alert goes out before the other jobs start, which can take an hour or more.
 # a clean run is silent; any failure sends one SuperLM banner naming the failed steps (guidelines/scheduling.md).
@@ -52,6 +52,7 @@ trap on_exit EXIT
 step doctor "$OPS" doctor
 step "local copies" "$OPS" backup run
 step "off-site" "$OPS" backup offsite
+step checkouts "$OPS" improve update --alert   # sends its own banner naming what it could not update
 step status "$OPS" status --alert
 report
 step "jobs after the backup" "$OPS" chain

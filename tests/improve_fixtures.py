@@ -382,7 +382,7 @@ class World:
                 origin = Path(git(directory, "remote", "get-url", "origin").strip())
                 assert origin.is_relative_to(self.root)
                 self.last_branch = actual[-1]
-            if actual[:1] == ["pull"]:
+            if actual[:1] == ["pull"] or "--ff-only" in actual:
                 self.pulled.append(directory)
             result = subprocess.run(
                 ["git", "-C", str(directory), *actual],

@@ -122,12 +122,15 @@ def test_servers_restart_only_after_an_update_and_must_answer(make, monkeypatch)
     assert row.updated and row.attention and "deploy failed: no such agent" in row.detail
 
 
-def test_changed_dependencies_are_named(make):
+def test_only_a_change_the_venv_was_built_from_asks_for_a_reinstall(make):
     live, push = make()
     (live / ".venv").mkdir()
-    push({"pyproject.toml": "[project]\n"})
+    push({"pyproject.toml": '[project]\ndependencies = ["rich"]\n'})
     row = checkout.update(Repo("alm", live))
-    assert row.updated and row.attention and "pyproject.toml changed" in row.detail
+    assert row.updated and row.attention and "reinstall its venv" in row.detail
+    push({"pyproject.toml": '[project]\ndependencies = ["rich"]\n[tool.ruff]\nline-length = 99\n'})
+    row = checkout.update(Repo("alm", live))
+    assert row.updated and not row.attention and row.detail == "1 commit"
 
 
 def test_nightly_catch_up_updates_the_rest_and_names_what_it_could_not(make, tmp_path, monkeypatch, capsys):

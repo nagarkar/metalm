@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -43,6 +44,17 @@ def _run(arguments: list[str], cwd: Path, log: Path | None) -> subprocess.Comple
 def blockers(message: str) -> list[str]:
     """The files git names when an update would overwrite them: it indents each with a tab."""
     return [line.strip() for line in message.splitlines() if line.startswith("\t")]
+
+
+def installed(pyproject: str) -> dict:
+    """The parts of a pyproject.toml that a venv was built from; lint and test settings need no reinstall."""
+    try:
+        data = tomllib.loads(pyproject)
+    except tomllib.TOMLDecodeError:
+        return {"unreadable": pyproject}
+    project = data.get("project", {})
+    keys = ("requires-python", "dependencies", "optional-dependencies", "scripts", "gui-scripts", "entry-points")
+    return {"build-system": data.get("build-system"), **{key: project.get(key) for key in keys}}
 
 
 def _unhealthy(ports: tuple[int, ...], sleep: Callable[[float], None]) -> str:
@@ -92,8 +104,9 @@ def update(repository: Repo, deploy: str = "", *, dry_run: bool = False, log: Pa
 
     count = git("rev-list", "--count", f"{before}..HEAD").stdout.strip()
     detail = f"{count} commit{'' if count == '1' else 's'}"
-    if git("diff", "--quiet", before, "HEAD", "--", "pyproject.toml").returncode and (path / ".venv").exists():
-        return _deployed(Row(name, "updated", f"{detail}; pyproject.toml changed, so the venv may need a reinstall", True), repository, deploy, log, sleep)
+    old, new = (installed(git("show", f"{commit}:pyproject.toml").stdout) for commit in (before, "HEAD"))  # no such file reads as empty
+    if old != new and (path / ".venv").exists():
+        return _deployed(Row(name, "updated", f"{detail}; dependencies or commands changed: reinstall its venv", True), repository, deploy, log, sleep)
     return _deployed(Row(name, "updated", detail), repository, deploy, log, sleep)
 
 

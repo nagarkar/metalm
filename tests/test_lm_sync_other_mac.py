@@ -220,6 +220,23 @@ def test_dry_run_writes_nothing_on_either_mac(macs: tuple[Mac, Mac]) -> None:
     assert (here.files(), there.files()) == before
 
 
+def test_dry_run_does_not_populate_python_cache(macs: tuple[Mac, Mac], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Source: cli.md#output-and-errors: a dry run writes nothing, including Python import caches."""
+    here, there = macs
+    here.env("A_KEY=one\n")
+    there.env("B_KEY=two\n")
+    cache = tmp_path / "python-cache"
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(cache))
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+
+    result = here.run("--dry-run")
+
+    assert result.returncode == 0, result.stderr
+    assert "would be added there: podlm/.env A_KEY" in result.stdout
+    assert "would be added here: podlm/.env B_KEY" in result.stdout
+    assert not cache.exists()
+
+
 def test_no_value_is_printed_or_put_on_a_command_line(macs: tuple[Mac, Mac]) -> None:
     here, there = macs
     here.env("A_KEY=hushhush\nC_KEY='spread\nout-hush'\n")

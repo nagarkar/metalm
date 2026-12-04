@@ -450,7 +450,7 @@ def answer(request: dict[str, Any]) -> dict[str, Any]:
 def ask(host: str, request: dict[str, Any]) -> dict[str, Any]:
     folder = Path(__file__).resolve().parent
     modules = {name: (folder / f"{name}.py").read_text() for name in ("lm_sync_other_mac", "lm_sync")}  # in the order they import each other
-    command = [*SSH, "--", host, f"python3 -c {shlex.quote(START)}"]
+    command = [*SSH, "--", host, f"python3 -B -c {shlex.quote(START)}"]
     try:
         done = subprocess.run(command, check=False, capture_output=True, text=True, input=json.dumps({"modules": modules, **request}), timeout=600)
     except (OSError, subprocess.TimeoutExpired) as error:

@@ -26,6 +26,7 @@ BIN_DIR="$HOME/.local/bin"
 NOTIFY_LINK="$BIN_DIR/superlm-notify"
 SYNC_LINK="$BIN_DIR/lm-sync"
 REMOTE_TEST_LINK="$BIN_DIR/lm-remote-test"
+PR_REVIEW_LINK="$BIN_DIR/lm-pr-review"
 NOTIFIER="$ROOT/tools/notifier"
 GLOBAL_MD="$CLAUDE_DIR/CLAUDE.md"
 BEGIN='<!-- metalm:begin -->'
@@ -67,6 +68,7 @@ links() {
   printf '%s\t%s\n' "$ROOT/bin/superlm-notify" "$NOTIFY_LINK"
   printf '%s\t%s\n' "$ROOT/bin/lm-sync" "$SYNC_LINK"
   printf '%s\t%s\n' "$ROOT/bin/lm-remote-test" "$REMOTE_TEST_LINK"
+  printf '%s\t%s\n' "$ROOT/bin/lm-pr-review" "$PR_REVIEW_LINK"
 }
 
 # Stop before any write when a link path is taken by something else.
@@ -159,6 +161,7 @@ if [ "$MODE" = uninstall ]; then
   unlink_if_ours "$NOTIFY_LINK"
   unlink_if_ours "$SYNC_LINK"
   unlink_if_ours "$REMOTE_TEST_LINK"
+  unlink_if_ours "$PR_REVIEW_LINK"
   unlink_if_ours "$LINK"
   for s in "$ROOT"/skills/*/; do unlink_if_ours "$CLAUDE_DIR/skills/$(basename "$s")"; done
   remove_block
@@ -177,6 +180,7 @@ run mkdir -p "$BIN_DIR"
 symlink "$ROOT/bin/superlm-notify" "$NOTIFY_LINK"
 symlink "$ROOT/bin/lm-sync" "$SYNC_LINK"
 symlink "$ROOT/bin/lm-remote-test" "$REMOTE_TEST_LINK"
+symlink "$ROOT/bin/lm-pr-review" "$PR_REVIEW_LINK"
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "note: $BIN_DIR is not on PATH; call $NOTIFY_LINK by its full path" ;; esac
 if [ "$NOTIFIER_BUILT" = 1 ]; then
   echo "owner: the first banner asks to allow notifications from SuperLM; allow them, or turn them on in System Settings → Notifications → SuperLM"

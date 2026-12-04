@@ -17,14 +17,14 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from metalm_ops import status as health
 from metalm_ops.config import Config, ImproveRepo, Repo
-from metalm_ops.improve import agents, brake, cadence, gates, lenses, process, quota, signals, store
+from metalm_ops.improve import agents, brake, cadence, checkout, gates, lenses, process, quota, signals, store
 
 GUIDELINES_DIR = Path("~/.claude/metalm/guidelines")
 SLEEP = time.sleep
@@ -775,19 +775,29 @@ def _prompt(name: str, values: dict) -> tuple[str, str]:
 
 
 def _update(repository: Repo, selected: ImproveRepo, directory: Path) -> tuple[bool, str]:
-    branch = _command(["git", "branch", "--show-current"], cwd=repository.path, directory=directory).strip()
-    if branch != "main":
-        return False, f"checkout not updated: {branch or 'detached HEAD'}"
-    dirty = _command(["git", "status", "--porcelain"], cwd=repository.path, directory=directory)
-    if dirty.strip():
-        return False, "checkout not updated: uncommitted changes"
-    _command(["git", "-C", str(repository.path), "pull", "--ff-only"], directory=directory)
-    if selected.deploy:
+    """Update the live checkout after a merge: whether it moved, and the reason line for the run's row."""
+    row = checkout.update(repository, selected.deploy, log=directory / "steps.log")
+    if row.updated:
+        return True, f"merged; checkout updated: {row.detail}"
+    return False, f"checkout not updated: {row.detail}"
+
+
+def update(config: Config, *, repo: str | None = None, dry_run: bool = False) -> dict:
+    """Bring every opted-in checkout level with origin/main: the nightly catch-up for what a merge could not update."""
+    selected = sorted(_selected(config, repo), key=lambda item: item[0].name == "metalm")  # metalm last: this process runs its code
+
+    def one(entry: ImproveRepo, repository: Repo) -> checkout.Row:
         try:
-            _command(["/bin/sh", "-c", selected.deploy], cwd=repository.path, directory=directory)
-        except (ImproveError, OSError, subprocess.TimeoutExpired) as error:
-            return True, f"merged; checkout updated; deploy failed: {error}"
-    return True, "merged; checkout updated" + (" and deployed" if selected.deploy else "")
+            return checkout.update(repository, entry.deploy, dry_run=dry_run)
+        except (OSError, subprocess.SubprocessError) as error:  # one broken checkout never stops the others
+            return checkout.Row(repository.name, "failed", str(error), attention=True)
+
+    if dry_run:
+        rows = [one(*item) for item in selected]
+    else:
+        with _lock(config):  # never while a run is using the same checkouts
+            rows = [one(*item) for item in selected]
+    return {"ok": not any(row.attention for row in rows), "checkouts": [asdict(row) for row in rows]}
 
 
 def _run_repo(

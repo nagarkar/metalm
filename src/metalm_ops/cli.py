@@ -29,6 +29,10 @@ LEAVES = {
         "Measure each opted-in repo's code health (size, complexity, coupling, duplication, security, docs, tests, churn); no model.",
         "metalm-ops improve signals --repo computerlm",
     ),
+    ("improve", "update"): (
+        "Bring every opted-in checkout level with origin/main and restart its servers; uncommitted files are never touched.",
+        "metalm-ops improve update --dry-run",
+    ),
     ("improve", "labels"): ("Create or update the six auto-improve labels in each opted-in repo.", "metalm-ops improve labels --repo marketlm"),
     ("improve", "unbrake"): (
         "Open a brake removal PR quoting the owner; never merge it.",
@@ -89,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
             leaf.add_argument("--dry-run", action="store_true", help="say what would happen; write and send nothing")
         if (group, verb) == ("backup", "offsite"):
             leaf.add_argument("--check", action="store_true", help="run the restic subset check even if one ran this week")
-        if group == "improve" and verb in {"run", "labels", "status", "unbrake", "signals"}:
+        if group == "improve" and verb in {"run", "labels", "status", "unbrake", "signals", "update"}:
             leaf.add_argument("--repo", required=verb == "unbrake", help="only this repository")
         if (group, verb) == ("improve", "unbrake"):
             leaf.add_argument("--why", required=True, help="the owner’s words authorizing resume")
@@ -99,6 +103,9 @@ def build_parser() -> argparse.ArgumentParser:
         if (group, verb) == ("improve", "status"):
             leaf.add_argument("--wait-merge", type=int, metavar="MINUTES", help="block up to MINUTES until a new merge lands, then print it")
             leaf.add_argument("--since", help="with --wait-merge: report merges finished after this time (default: the newest merge so far)")
+        if (group, verb) == ("improve", "update"):
+            leaf.add_argument("--dry-run", action="store_true", help="say which checkouts are behind; change nothing")
+            leaf.add_argument("--alert", action="store_true", help="send one SuperLM banner naming each checkout that needs you, and exit 0")
         if (group, verb) == ("improve", "labels"):
             leaf.add_argument("--dry-run", action="store_true", help="preview label definitions without changing GitHub")
         if (group, verb) == ("improve", "run"):
@@ -186,6 +193,17 @@ def _dispatch_backup(args, cfg: Config) -> int:
     raise AssertionError(leaf)
 
 
+def _improve_update(args, cfg: Config) -> int:
+    board = improve.update(cfg, repo=args.repo, dry_run=args.dry_run)
+    rows = board["checkouts"]
+    stuck = [f"{row['name']}: {' '.join(row['detail'].split())}" for row in rows if row["attention"]]
+    if args.alert and stuck and not args.dry_run:
+        _notify("checkouts behind", "; ".join(stuck)[:400])
+    lines = [f"{'LOOK' if row['attention'] else 'ok  '} {row['name']}: {row['state']}, {row['detail']}" for row in rows]
+    _board(args, {**board, "next": "metalm-ops improve update" if args.dry_run else "metalm-ops status"}, lines)
+    return 0 if board["ok"] or args.alert else 1
+
+
 def dispatch(args, parser: argparse.ArgumentParser) -> int:
     leaf = args.leaf
     if leaf == ("help", None):
@@ -198,6 +216,8 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
         _board(args, {"prompts": rows, "next": "metalm-ops improve run --dry-run"}, [f"{row['id']} v{row['version']} {row['sha256']}" for row in rows])
         return 0
     cfg: Config = load(args.config)
+    if leaf == ("improve", "update"):
+        return _improve_update(args, cfg)
     if leaf[0] == "improve":
         if leaf[1] == "run":
             board = improve.run(cfg, repo=args.repo, dry_run=args.dry_run, no_pr=args.no_pr, lens=args.lens)

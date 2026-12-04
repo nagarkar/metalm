@@ -459,20 +459,32 @@ def test_clean_main_is_pulled_then_deployed(world):
     assert "Return the sum" in (world.repos["alm"] / "src" / "sample" / "__init__.py").read_text()
 
 
-@pytest.mark.parametrize("state", ["dirty", "other-branch"])
-def test_dirty_or_off_main_checkout_is_untouched(world, state):
+def test_a_merge_updates_around_unrelated_uncommitted_files(world):
     repository = world.repos["alm"]
-    if state == "dirty":
-        (repository / "owners-notes.txt").write_text("unsaved owner content\n")
+    (repository / "owners-notes.txt").write_text("unsaved owner content\n")
+    before = git(repository, "status", "--porcelain")
+    _, row = result(world)
+    assert row["outcome"] == "merged" and row["checkout_updated"]
+    assert world.deployed == [repository]
+    assert "Return the sum" in (repository / "src" / "sample" / "__init__.py").read_text()
+    assert git(repository, "status", "--porcelain") == before
+
+
+@pytest.mark.parametrize("state", ["overlapping-edit", "other-branch"])
+def test_a_merge_leaves_an_overlapping_or_off_main_checkout_untouched(world, state):
+    repository = world.repos["alm"]
+    source = repository / "src" / "sample" / "__init__.py"
+    if state == "overlapping-edit":
+        source.write_text(source.read_text() + "# the owner's unsaved line\n")
     else:
         git(repository, "switch", "-c", "owners-work")
-    before = git(repository, "status", "--porcelain")
+    before, text, head = git(repository, "status", "--porcelain"), source.read_text(), git(repository, "rev-parse", "HEAD")
     _, row = result(world)
     assert row["outcome"] == "merged" and not row["checkout_updated"]
     assert "checkout not updated:" in row["reason"]
-    assert ("uncommitted changes" if state == "dirty" else "owners-work") in row["reason"]
-    assert not world.pulled and not world.deployed
-    assert git(repository, "status", "--porcelain") == before
+    assert ("src/sample/__init__.py" if state == "overlapping-edit" else "owners-work") in row["reason"]
+    assert not world.deployed
+    assert (git(repository, "status", "--porcelain"), source.read_text(), git(repository, "rev-parse", "HEAD")) == (before, text, head)
 
 
 def test_precommit_failure_stops_before_push_and_pr(world):

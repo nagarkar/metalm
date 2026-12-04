@@ -141,6 +141,25 @@ def test_an_untracked_file_is_kept_whether_or_not_the_update_wants_its_name(worl
     assert world.sync().returncode == 1
 
 
+def test_an_ignored_local_file_is_not_overwritten_by_an_update(world: World) -> None:
+    """Source: lm-sync's CLI contract: repository updates preserve local work."""
+    path = world.remote("ignoredlm")
+    before = head(path)
+    (path / ".git/info/exclude").write_text("notes.txt\n")
+    (path / "notes.txt").write_text("local notes\n")
+    assert git(path, "status", "--porcelain") == ""
+    world.push("ignoredlm", "notes.txt", "incoming notes\n")
+
+    result = world.sync("--json")
+
+    assert (path / "notes.txt").read_text() == "local notes\n"
+    assert head(path) == before
+    assert result.returncode == 1, result.stderr
+    row = json.loads(result.stdout)["repos"][0]
+    assert row["state"] == "failed"
+    assert row["detail"].startswith("fast-forward:")
+
+
 def test_a_diverged_main_is_left_alone(world: World) -> None:
     path = world.remote("splitlm")
     world.push("splitlm", "a.txt", "theirs\n")

@@ -96,6 +96,7 @@ class World:
         self.bodies = []
         self.edited_bodies = []
         self.commit_env = None
+        self.claude_envs = []
         self.worktrees = []
         self.commit_messages = []
         self.sleeps = []
@@ -281,6 +282,7 @@ class World:
             Path(arguments[arguments.index("-o") + 1]).write_text(answer)
             return self.completed(arguments, output='{"type":"turn.completed"}\n')
         if executable == "claude":
+            self.claude_envs.append(env)
             assert directory and directory.is_relative_to(self.root) and directory.exists()
             schema = json.loads(arguments[arguments.index("--json-schema") + 1])
             verifying = "confirmed" in schema["properties"]["verdict"]["enum"]

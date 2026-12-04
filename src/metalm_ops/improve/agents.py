@@ -1,7 +1,8 @@
 """The only Codex/Claude call site: exact CLI flags, strict replies and provenance.
 
-Codex uses the owner's ChatGPT subscription; Claude's reported cost is stored
-even when its answer is rejected. A call is reserved before the process starts.
+Codex uses the owner's ChatGPT subscription and Claude the claude.ai one: API keys are
+removed from Claude's environment. Claude's reported cost, an estimate from list prices
+that is never charged, is stored even when its answer is rejected. A call is reserved before the process starts.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import hashlib
 import json
 import re
 import math
+import os
 import shutil
 import subprocess
 import time
@@ -20,6 +22,14 @@ from metalm_ops.config import Config, Improve
 from metalm_ops.improve import process, store
 
 ROOT = Path(__file__).parent
+
+# Any of these makes `claude -p` bill an API or cloud account instead of the claude.ai subscription.
+API_BILLING_VARIABLES = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"})
+
+
+def subscription_environment() -> dict[str, str]:
+    """This process's environment without anything that would move Claude off the owner's subscription."""
+    return {name: value for name, value in os.environ.items() if name not in API_BILLING_VARIABLES}
 
 
 def codex_binary(settings: Improve) -> str:
@@ -165,7 +175,7 @@ def call(config: Config, *, run_id: str, repo: str, role: str, worktree: Path, d
     clock = time.monotonic()
     outcome, cost = "failed", None
     try:
-        result = process.run(arguments, cwd=worktree, input=prompt, timeout=timeout)
+        result = process.run(arguments, cwd=worktree, input=prompt, timeout=timeout, env=None if proposer else subscription_environment())
         output = result.stdout or ""
         (directory / ("propose.jsonl" if proposer else f"{role}.json")).write_text(output)
         (directory / f"{role}.stderr.log").write_text(result.stderr or "")

@@ -181,6 +181,26 @@ def test_node_package_documentation_feeds_index_decisions_and_glossary(node_repo
     assert "- **order** (`orders`): a request to buy." in files["docs/generated/glossary.md"]
 
 
+@pytest.mark.parametrize(
+    ("prefix", "documented"),
+    [
+        ("", True),
+        ("#!/usr/bin/env node\n", True),
+        ("#!/usr/bin/env node\n\n", True),
+        ("#!/usr/bin/env node\nconst startup = true;\n", False),
+    ],
+)
+def test_node_opening_documentation_after_shebang(tmp_path: Path, prefix: str, documented: bool) -> None:
+    """Source: _jsdoc's contract: the opening documentation block describes the file."""
+    put(tmp_path, "package.json", '{"name": "reporter"}\n')
+    doc = "/** CLI: prints a report.\n *\n * Decisions:\n * - Reports go to stdout.\n" " *\n * Terms:\n * - **report**: a summary.\n */\n"
+    put(tmp_path, "src/cli.js", prefix + doc + "console.log(1);\n")
+    files = generate(tmp_path)
+    assert ("CLI: prints a report." in files["docs/generated/index.md"]) == documented
+    assert ("- `cli`: Reports go to stdout." in files["docs/generated/decisions.md"]) == documented
+    assert ("- **report** (`cli`): a summary." in files["docs/generated/glossary.md"]) == documented
+
+
 def test_node_cuj_comment_names_the_test(node_repo: Path) -> None:
     """Source: design.md#generated-docs: a `// cuj:` comment names its test."""
     cujs = generate(node_repo)["docs/generated/cujs.md"]

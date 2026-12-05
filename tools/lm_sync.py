@@ -220,6 +220,12 @@ def _sync(path: Path, dry_run: bool) -> Row:
     if dry_run:
         return Row(name, "would update", f"{branch} is behind origin/{branch}", warnings)
 
+    return _fast_forward(path, target, warnings)
+
+
+def _fast_forward(path: Path, target: str, warnings: list[str]) -> Row:
+    """Apply an eligible update and report its result and reinstall advice."""
+    name = path.name
     _, before, _ = git(path, "rev-parse", "HEAD")
     _, count, _ = git(path, "rev-list", "--count", f"HEAD..{target}")
     code, _, err = git(path, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", target)

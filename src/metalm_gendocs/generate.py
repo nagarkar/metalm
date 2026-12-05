@@ -96,9 +96,11 @@ def _docstring(path: Path) -> str:
 def _jsdoc(path: Path) -> str:
     """The `@packageDocumentation` block, else a JSDoc block that opens the file; cleaned like a docstring."""
     text = path.read_text()
+    if text.startswith("#!"):
+        text = text.partition("\n")[2]
     blocks = list(JSDOC_RE.finditer(text))
     chosen = next((b for b in blocks if "@packageDocumentation" in b.group(1)), None)
-    if chosen is None and blocks and not text[: blocks[0].start()].strip().lstrip("#!").strip():
+    if chosen is None and blocks and not text[: blocks[0].start()].strip():
         chosen = blocks[0]
     if chosen is None:
         return ""

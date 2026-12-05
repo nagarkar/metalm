@@ -51,6 +51,30 @@ def test_health_levels(monkeypatch, code, level, detail):
     assert status.health(8700) == status.Check("app :8700 /health", level, detail)
 
 
+def test_malformed_health_response_is_red():
+    """Source: metalm_ops health policy: /health must answer 200, otherwise red."""
+    import threading
+    from socketserver import StreamRequestHandler, TCPServer
+
+    class MalformedHealth(StreamRequestHandler):
+        def handle(self):
+            while self.rfile.readline().strip():
+                pass
+            self.wfile.write(b"not an HTTP response\r\n\r\n")
+
+    with TCPServer(("127.0.0.1", 0), MalformedHealth) as httpd:
+        httpd.timeout = 2
+        thread = threading.Thread(target=httpd.handle_request, daemon=True)
+        thread.start()
+        try:
+            port = httpd.server_address[1]
+            row = status.health(port)
+            assert row.check == f"app :{port} /health"
+            assert row.level == "red"
+        finally:
+            thread.join(timeout=5)
+
+
 def test_health_against_real_socket_times_out_fast():
     import socket
     import time

@@ -7,6 +7,7 @@ app's `/health` on loopback, `launchctl list`, `git`, `gh`, and
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import shutil
@@ -66,7 +67,7 @@ def _fetch(url: str) -> int:
             return resp.status
     except urllib.error.HTTPError as exc:
         return exc.code
-    except (urllib.error.URLError, OSError, TimeoutError):
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException):
         return 0
 
 

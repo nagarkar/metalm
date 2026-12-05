@@ -12,6 +12,10 @@ Each journey is proven by the test named beside it.
 
 - The owner runs install.sh: the global CLAUDE.md gains the metalm block with a backup, a rerun changes nothing, and --uninstall restores it. (`tests/test_install.py::test_install_rerun_and_uninstall_restore_the_owner_file`)
 
+## `tests/test_lm_keys.py`
+
+- The owner has one new Anthropic key, runs lm-keys --replace once, and every repo's .env has it; a key that does not work is never written. (`tests/test_lm_keys.py::test_one_run_puts_a_working_key_in_every_repo`)
+
 ## `tests/test_lm_remote_test.py`
 
 - The owner runs lm-remote-test on a branch that is not on GitHub: the worker Mac installs it beside its siblings, streams the tests back, and keeps only the log. (`tests/test_lm_remote_test.py::test_an_unpushed_branch_is_tested_beside_its_sibling_and_only_the_log_stays`)

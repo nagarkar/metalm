@@ -150,6 +150,10 @@ def test_latest_copies_per_database(tmp_path):
         ({"database": {"repo": "a"}}, "write [[database]]"),
         ({"repo": [{"name": "a", "path": "/x", "ports": [True]}]}, "repo[0].ports: expected port numbers"),
         ({"repo": [{"name": "a", "path": "/x", "port": 1}]}, "unknown key 'port'"),
+        (
+            {"repo": [{"name": "a", "path": "/x", "ports": [8701]}, {"name": "a", "path": "/y", "ports": [8702]}]},
+            "repo[1].name: 'a' is listed twice",
+        ),
         ({"label_prefix": "bad label"}, "label_prefix is required"),
         ({"port": 0}, "port is required"),
     ],

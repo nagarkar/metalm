@@ -227,6 +227,8 @@ def parse(data: dict) -> Config:
         for key in ("name", "path"):
             if key not in row:
                 raise ConfigError(f"{where}: {key} is required")
+        if any(repo.name == row["name"] for repo in repos):
+            raise ConfigError(f"{where}.name: {row['name']!r} is listed twice")
         agents = row.get("agents", [])
         if not all(isinstance(a, str) and LABEL_RE.match(a) for a in agents):
             raise ConfigError(f"{where}.agents: expected launch agent labels")

@@ -28,6 +28,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -158,7 +159,7 @@ def replace(found: dict[Path, str], key: str, workspace: str, home: Path, dry_ru
     else:
         raise KeysError(f"the key ending in {ending(key)} is {answers[tried[-1]]}. Nothing was written. Run: lm-keys --replace --workspace ID if it needs one")
     used = candidate
-    backups = home / BACKUPS / time.strftime("%Y%m%d-%H%M%S")
+    backups = home / BACKUPS / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex}"
     result: dict[str, Any] = {"ending": ending(key), "workspace": used, "changed": [], "same": [], "failed": {}, "backups": ""}
     for file in files:
         text = found[file.path]

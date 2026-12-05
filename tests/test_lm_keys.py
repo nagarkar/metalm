@@ -118,6 +118,30 @@ def test_a_wrong_command_line_says_what_to_run(home, capsys, flags):
     assert code == 1 and said.startswith("error: ") and "Run: " in said
 
 
+def test_replacements_in_same_second_keep_both_backups(tmp_path, anthropic, monkeypatch):
+    monkeypatch.setattr(lm_keys.time, "strftime", lambda _format: "20261205-120000")
+    anthropic.update({(OLD, ""), (NEW, "")})
+    path = tmp_path / "settings.env"
+    original = f"ANTHROPIC_API_KEY={OLD}\n"
+    path.write_text(original)
+
+    first = lm_keys.replace({path: original}, NEW, "", tmp_path, False)
+    assert first["failed"] == {}
+    updated = path.read_text()
+    assert updated == f"ANTHROPIC_API_KEY={NEW}\n"
+    first_copies = list(Path(first["backups"]).iterdir())
+    assert len(first_copies) == 1
+    assert first_copies[0].read_text() == original
+
+    second = lm_keys.replace({path: updated}, OLD, "", tmp_path, False)
+    assert second["failed"] == {}
+    assert path.read_text() == original
+    assert first_copies[0].read_text() == original
+    second_copies = list(Path(second["backups"]).iterdir())
+    assert len(second_copies) == 1
+    assert second_copies[0].read_text() == updated
+
+
 def test_only_anthropic_s_word_on_the_key_counts_as_an_answer(monkeypatch):
     def answers(code: int):
         def urlopen(request, timeout):

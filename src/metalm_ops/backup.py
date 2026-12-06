@@ -45,7 +45,7 @@ def unmounted_volume(path: Path) -> str | None:
 def integrity(path: Path) -> str:
     """`PRAGMA integrity_check` on a file: "ok", or what SQLite found wrong."""
     try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
         try:
             return con.execute("PRAGMA integrity_check").fetchone()[0]
         finally:
@@ -61,7 +61,7 @@ def copy_database(source: Path, dest: Path) -> int:
     removed before the error is raised.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    src = sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro", uri=True)
     try:
         out = sqlite3.connect(dest)
         try:

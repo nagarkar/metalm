@@ -26,6 +26,35 @@ def test_copy_is_complete_and_verified(tmp_path):
     assert backup.read_runs(cfg)[-1]["dir"] == str(copy.parents[1])
 
 
+@pytest.mark.parametrize(
+    "filename, other",
+    [("store?copy.sqlite", "store"), ("store#copy.sqlite", "store"), ("store%20copy.sqlite", "store copy.sqlite")],
+)
+def test_backup_copies_literal_filename(tmp_path, filename, other):
+    source = make_db(tmp_path / filename, rows=3)
+    make_db(tmp_path / other, rows=1)
+    cfg = make_cfg(tmp_path, databases=[{"repo": "alm", "name": "store", "path": str(source)}])
+    row = backup.run(cfg)
+    assert row["ok"]
+    copy = backup.run_dirs(cfg.backup.local_dir)[-1] / "alm" / "store.sqlite"
+    con = sqlite3.connect(copy)
+    try:
+        assert con.execute("SELECT count(*) FROM t").fetchone()[0] == 3
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize(
+    "filename, other",
+    [("store?copy.sqlite", "store"), ("store#copy.sqlite", "store"), ("store%20copy.sqlite", "store copy.sqlite")],
+)
+def test_integrity_checks_literal_filename(tmp_path, filename, other):
+    damaged = tmp_path / filename
+    damaged.write_bytes(b"not a SQLite database")
+    make_db(tmp_path / other)
+    assert backup.integrity(damaged) != "ok"
+
+
 def test_copy_while_writer_holds_wal(tmp_path):
     db = make_db(tmp_path / "data" / "live.sqlite")
     writer = sqlite3.connect(db)

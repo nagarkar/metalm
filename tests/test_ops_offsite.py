@@ -51,6 +51,27 @@ def test_backup_forget_and_first_check(tmp_path, calls):
     assert env["RESTIC_PASSWORD"] == SECRET and env["B2_ACCOUNT_ID"] == SECRET and env["B2_ACCOUNT_KEY"] == SECRET
 
 
+@pytest.mark.parametrize("password", [" leading", "trailing ", " both "])
+def test_init_preserves_password_spaces(tmp_path, monkeypatch, password):
+    """The keychain command adds a newline; spaces belong to the password."""
+    cfg = make_cfg(tmp_path, databases=[])
+    seen = []
+
+    def fake(argv, env):
+        seen.append((argv, env))
+        if argv[0] == "/usr/bin/security":
+            value = password if argv[-2] == offsite.KEYCHAIN["RESTIC_PASSWORD"] else SECRET
+            return 0, value + "\n"
+        return 0, "created restic repository\n"
+
+    monkeypatch.setattr(offsite, "RUNNER", fake)
+    monkeypatch.setattr(offsite, "restic_path", lambda: "/opt/homebrew/bin/restic")
+    assert offsite.init(cfg)["ok"]
+    got = restic_calls(seen)
+    assert len(got) == 1
+    assert got[0][1]["RESTIC_PASSWORD"] == password
+
+
 def test_check_runs_weekly_only(tmp_path, calls):
     cfg = make_cfg(tmp_path)
     t0 = datetime(2026, 10, 1, 10, 30, tzinfo=UTC)

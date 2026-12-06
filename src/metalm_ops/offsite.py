@@ -59,7 +59,7 @@ def secret_env(cfg: Config) -> dict[str, str]:
         code, out = _run(["/usr/bin/security", "find-generic-password", "-a", getpass.getuser(), "-s", service, "-w"], {})
         if code != 0:
             raise OffsiteError(f'keychain has no {service}. Add it: security add-generic-password -a "$USER" -s {service} -w')
-        env[var] = out.strip()
+        env[var] = out.removesuffix("\n")
     return env
 
 

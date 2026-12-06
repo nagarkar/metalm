@@ -121,6 +121,7 @@ def render(status: dict | None) -> str:
 
 def host_allowed(host: str) -> bool:
     name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
+    name = name.lower()
     return name in {"127.0.0.1", "localhost", "[::1]"} or name.endswith(".ts.net")
 
 

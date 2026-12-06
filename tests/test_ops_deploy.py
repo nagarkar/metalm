@@ -113,6 +113,24 @@ def test_discover_follows_env_path_keys_and_drives_and_marks_listed(tmp_path):
     assert cache not in found
 
 
+def test_discover_skips_dangling_links_and_keeps_live_databases(tmp_path):
+    home, volumes = tmp_path / "home", tmp_path / "Volumes"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    store = make_db(home / ".alm" / "store.db")
+    target = make_db(tmp_path / "external" / "linked.sqlite")
+    linked = home / ".alm" / "linked.sqlite"
+    linked.symlink_to(target)
+    (home / ".alm" / "missing.db").symlink_to(tmp_path / "removed.db")
+    cfg = make_cfg(
+        tmp_path,
+        databases=[{"repo": "alm", "name": "linked", "path": str(target)}],
+        repos=[{"name": "alm", "path": str(repo)}],
+    )
+    found = deploy.discover(cfg, home=home, volumes=volumes)
+    assert {f.path: f.listed for f in found} == {store: False, linked: True}
+
+
 def test_cli_name_from_a_sub_project(tmp_path):
     """authorllm's CLI is declared in authorlm/pyproject.toml, not at the repo root."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "authorllm"\n')

@@ -136,7 +136,7 @@ def _databases(root: Path, depth: int = 4) -> list[Path]:
     base = len(root.parts)
     for dirpath, dirnames, filenames in os.walk(root) if root.is_dir() else []:
         dirnames[:] = [d for d in dirnames if d not in SKIP_PARTS and not d.endswith(".photoslibrary") and len(Path(dirpath).parts) - base < depth]
-        out += [Path(dirpath) / f for f in filenames if f.endswith(DB_SUFFIXES)]
+        out += [Path(dirpath) / f for f in filenames if f.endswith(DB_SUFFIXES) and (Path(dirpath) / f).is_file()]
     return out
 
 

@@ -92,6 +92,13 @@ def post(port, path, host="127.0.0.1"):
     return resp.status, resp.getheader("Location"), resp.read()
 
 
+@pytest.mark.parametrize("host", ["LOCALHOST", "LocalHost:8700", "box.example.TS.NET", "Box.Example.Ts.Net:8443"])
+def test_allowed_hosts_are_case_insensitive(live, host):
+    """Source: operations.md#served-apps; hostname casing does not change the destination."""
+    assert get(live[0], "/", host)[0] == 200
+    assert post(live[0], "/refresh", host)[:2] == (303, "/")
+
+
 def test_refresh_collects_now_and_returns_to_page(tmp_path):
     """Source: the owner's request of 2026-10-25 for a forced refresh."""
     calls = []

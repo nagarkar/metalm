@@ -74,6 +74,29 @@ def _globals(parser: argparse.ArgumentParser, default=None) -> None:
     parser.add_argument("--config", type=Path, default=default, help="ops.toml to read (default ~/.claude/metalm/ops.toml)")
 
 
+def _improve_arguments(leaf: argparse.ArgumentParser, verb: str | None) -> None:
+    if verb in {"run", "labels", "status", "unbrake", "signals", "update"}:
+        leaf.add_argument("--repo", required=verb == "unbrake", help="only this repository")
+    if verb == "unbrake":
+        leaf.add_argument("--why", required=True, help="the owner’s words authorizing resume")
+        leaf.add_argument("--dry-run", action="store_true", help="preview the brake removal PR")
+    if verb == "signals":
+        leaf.add_argument("--timings", action="store_true", help="first run each suite once to record per-test timings (slow; no model)")
+    if verb == "status":
+        leaf.add_argument("--wait-merge", type=int, metavar="MINUTES", help="block up to MINUTES until a new merge lands, then print it")
+        leaf.add_argument("--since", help="with --wait-merge: report merges finished after this time (default: the newest merge so far)")
+    if verb == "update":
+        leaf.add_argument("--dry-run", action="store_true", help="say which checkouts are behind; change nothing")
+        leaf.add_argument("--alert", action="store_true", help="send one SuperLM banner naming each checkout that needs you, and exit 0")
+    if verb == "labels":
+        leaf.add_argument("--dry-run", action="store_true", help="preview label definitions without changing GitHub")
+    if verb == "run":
+        leaf.add_argument("--lens", help="force one lens (requires --repo); `bugs` is one bug hunt, whatever the quota pace")
+        preview = leaf.add_mutually_exclusive_group()
+        preview.add_argument("--dry-run", action="store_true", help="preview skips and caps; call no model and write nothing")
+        preview.add_argument("--no-pr", action="store_true", help="run the proposer and gates, then discard; no commit or PR")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="metalm-ops", description="Backups and one health page for every *lm repo.", epilog="example: metalm-ops status")
     _globals(p)
@@ -93,26 +116,8 @@ def build_parser() -> argparse.ArgumentParser:
             leaf.add_argument("--dry-run", action="store_true", help="say what would happen; write and send nothing")
         if (group, verb) == ("backup", "offsite"):
             leaf.add_argument("--check", action="store_true", help="run the restic subset check even if one ran this week")
-        if group == "improve" and verb in {"run", "labels", "status", "unbrake", "signals", "update"}:
-            leaf.add_argument("--repo", required=verb == "unbrake", help="only this repository")
-        if (group, verb) == ("improve", "unbrake"):
-            leaf.add_argument("--why", required=True, help="the owner’s words authorizing resume")
-            leaf.add_argument("--dry-run", action="store_true", help="preview the brake removal PR")
-        if (group, verb) == ("improve", "signals"):
-            leaf.add_argument("--timings", action="store_true", help="first run each suite once to record per-test timings (slow; no model)")
-        if (group, verb) == ("improve", "status"):
-            leaf.add_argument("--wait-merge", type=int, metavar="MINUTES", help="block up to MINUTES until a new merge lands, then print it")
-            leaf.add_argument("--since", help="with --wait-merge: report merges finished after this time (default: the newest merge so far)")
-        if (group, verb) == ("improve", "update"):
-            leaf.add_argument("--dry-run", action="store_true", help="say which checkouts are behind; change nothing")
-            leaf.add_argument("--alert", action="store_true", help="send one SuperLM banner naming each checkout that needs you, and exit 0")
-        if (group, verb) == ("improve", "labels"):
-            leaf.add_argument("--dry-run", action="store_true", help="preview label definitions without changing GitHub")
-        if (group, verb) == ("improve", "run"):
-            leaf.add_argument("--lens", help="force one lens (requires --repo); `bugs` is one bug hunt, whatever the quota pace")
-            preview = leaf.add_mutually_exclusive_group()
-            preview.add_argument("--dry-run", action="store_true", help="preview skips and caps; call no model and write nothing")
-            preview.add_argument("--no-pr", action="store_true", help="run the proposer and gates, then discard; no commit or PR")
+        if group == "improve":
+            _improve_arguments(leaf, verb)
         if group == "status":
             leaf.add_argument("--alert", action="store_true", help="send one SuperLM banner when any check is red")
         if group == "serve":

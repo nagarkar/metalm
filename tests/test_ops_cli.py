@@ -35,6 +35,56 @@ def test_every_leaf_has_description_and_example(capsys, group, verb):
     assert cli.LEAVES[(group, verb)][0] in " ".join(out.split()) and "example: metalm-ops" in out.replace('eval "$(metalm-ops', "example: metalm-ops")
 
 
+@pytest.mark.parametrize(
+    "verb, options, expected",
+    [
+        ("run", [], {"repo": None, "lens": None, "dry_run": False, "no_pr": False}),
+        (
+            "run",
+            ["--repo", "alm", "--lens", "modularity", "--dry-run"],
+            {"repo": "alm", "lens": "modularity", "dry_run": True, "no_pr": False},
+        ),
+        ("run", ["--no-pr"], {"dry_run": False, "no_pr": True}),
+        ("labels", ["--repo", "alm", "--dry-run"], {"repo": "alm", "dry_run": True}),
+        ("signals", ["--repo", "alm", "--timings"], {"repo": "alm", "timings": True}),
+        (
+            "status",
+            ["--repo", "alm", "--wait-merge", "5", "--since", "2026-12-01"],
+            {"repo": "alm", "wait_merge": 5, "since": "2026-12-01"},
+        ),
+        (
+            "update",
+            ["--repo", "alm", "--dry-run", "--alert"],
+            {"repo": "alm", "dry_run": True, "alert": True},
+        ),
+        (
+            "unbrake",
+            ["--repo", "alm", "--why", "resume it", "--dry-run"],
+            {"repo": "alm", "why": "resume it", "dry_run": True},
+        ),
+    ],
+)
+def test_improve_parser_preserves_options(verb, options, expected):
+    args = cli.build_parser().parse_args(["improve", verb, *options])
+    assert args.leaf == ("improve", verb)
+    assert {name: getattr(args, name) for name in expected} == expected
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["unbrake", "--why", "resume it"],
+        ["unbrake", "--repo", "alm"],
+        ["run", "--dry-run", "--no-pr"],
+        ["labels", "--timings"],
+    ],
+)
+def test_improve_parser_preserves_argument_constraints(words):
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["improve", *words])
+    assert exc.value.code == 2
+
+
 def test_help_lists_every_leaf(capsys):
     cli.main(["help"])
     out = capsys.readouterr().out

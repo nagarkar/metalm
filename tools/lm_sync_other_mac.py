@@ -354,6 +354,16 @@ def apply(home: Path, root: str, changes: list[dict[str, Any]], state: dict[str,
 # --- deciding ------------------------------------------------------------------------------------
 
 
+def _keep_blocked(key: str, here: dict[str, Any], there: dict[str, Any], settle: dict[str, str]) -> bool:
+    """Keep excluded items in place, recording reasons that need the owner's attention."""
+    blocked = here["kept"].get(key) or there["kept"].get(key)
+    if not blocked:
+        return False
+    if blocked != "per Mac":
+        settle[key] = f"{ONE_SIDED}; on the other: {blocked}"
+    return True
+
+
 def plan(here: dict[str, Any], there: dict[str, Any], takes: dict[str, str]) -> dict[str, Any]:
     """What to change on each Mac, what the owner must settle, and the fingerprints both keep."""
     mine, yours = here["state"], there["state"]
@@ -371,10 +381,7 @@ def plan(here: dict[str, Any], there: dict[str, Any], takes: dict[str, str]) -> 
     for key in sorted(set(here["items"]) | set(there["items"])):
         a, b = here["items"].get(key), there["items"].get(key)
         result["known"].add(key)
-        blocked = here["kept"].get(key) or there["kept"].get(key)
-        if blocked:
-            if blocked != "per Mac":
-                result["settle"][key] = f"{ONE_SIDED}; on the other: {blocked}"
+        if _keep_blocked(key, here, there, result["settle"]):
             continue
         if compared(key, a) == compared(key, b):
             result["state"]["items"][key] = fingerprint(salt, key, a)

@@ -139,6 +139,30 @@ def is_shared(text: str) -> bool:
     return len(parts) == 2 and parts[0].startswith("---") and bool(SHARED.search(parts[0]))
 
 
+def _inventory_notes(home: Path, root: str, items: dict[str, Item], kept: dict[str, str]) -> list[str]:
+    """Add notes to items or kept and return project suffixes whose memory index is readable."""
+    prefix = encoded(home / root)
+    folders = []
+    for folder in sorted((home / PROJECTS).glob(f"{prefix}*/memory")):
+        project = folder.parent.name[len(prefix) :]
+        if (project and not project.startswith("-")) or "--claude-worktrees-" in project:
+            continue
+        index = _read(folder / "MEMORY.md")
+        if index is not None:
+            folders.append(project)
+        lines = _index_lines(index or "")
+        for note in sorted(folder.glob("*.md")):
+            text = _read(note)
+            if note.name == "MEMORY.md" or text is None:
+                continue
+            key = f"note:{project}/{note.name}"
+            if is_shared(text):
+                items[key] = {"value": text, "index": lines.get(note.name, "")}
+            else:
+                kept[key] = "this Mac only"
+    return folders
+
+
 def inventory(home: Path, root: str) -> dict[str, Any]:
     """Every item on this Mac, and what stays here with the reason. `root` is the checkouts' folder, relative to home."""
     base = home / root
@@ -166,25 +190,7 @@ def inventory(home: Path, root: str) -> dict[str, Any]:
         else:
             items[rel] = {"value": text}
 
-    prefix = encoded(home / root)
-    folders = []
-    for folder in sorted((home / PROJECTS).glob(f"{prefix}*/memory")):
-        project = folder.parent.name[len(prefix) :]
-        if (project and not project.startswith("-")) or "--claude-worktrees-" in project:
-            continue
-        index = _read(folder / "MEMORY.md")
-        if index is not None:
-            folders.append(project)
-        lines = _index_lines(index or "")
-        for note in sorted(folder.glob("*.md")):
-            text = _read(note)
-            if note.name == "MEMORY.md" or text is None:
-                continue
-            key = f"note:{project}/{note.name}"
-            if is_shared(text):
-                items[key] = {"value": text, "index": lines.get(note.name, "")}
-            else:
-                kept[key] = "this Mac only"
+    folders = _inventory_notes(home, root, items, kept)
     try:
         state = json.loads((home / STATE).read_text())
     except (OSError, ValueError):

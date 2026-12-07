@@ -256,6 +256,27 @@ def test_install_command_preserves_shell_characters_in_paths(tmp_path, monkeypat
     assert result.stdout.splitlines() == ["bootstrap", f"gui/{os.getuid()}", str(destination)]
 
 
+@pytest.mark.parametrize("job", schedule.JOBS)
+def test_install_command_creates_missing_destination_directory(tmp_path, monkeypatch, job):
+    """Source: cli.md#setup-and-doctor: installation works before LaunchAgents exists."""
+    cfg = make_cfg(tmp_path, databases=[])
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    launcher = checkout / "metalm-ops.sh"
+    launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    launcher.chmod(0o755)
+    destination = tmp_path / "New User" / "Library" / "LaunchAgents" / f"{job}.plist"
+    assert not destination.parent.exists()
+    monkeypatch.setattr(schedule, "CHECKOUT", checkout)
+    monkeypatch.setattr(schedule, "installed_path", lambda configuration, selected: destination)
+    command = 'launchctl() { printf "%s\\n" "$@"; }\n' + schedule.install_command(cfg, job)
+    result = subprocess.run(["/bin/bash", "-c", command], cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert (cfg.state_dir / "logs").is_dir()
+    assert destination.read_text().splitlines() == ["schedule", "print", job]
+    assert result.stdout.splitlines() == ["bootstrap", f"gui/{os.getuid()}", str(destination)]
+
+
 def test_serve_plist_keeps_alive(tmp_path):
     plist = plistlib.loads(schedule.render(make_cfg(tmp_path), "serve", checkout=Path("/repo")).encode())
     assert plist["KeepAlive"] is True and plist["ProgramArguments"] == ["/repo/metalm-ops.sh", "serve"]

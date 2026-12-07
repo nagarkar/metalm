@@ -39,8 +39,11 @@ def installed_path(cfg: Config, job: str) -> Path:
 
 def install_command(cfg: Config, job: str) -> str:
     dest = quote(str(installed_path(cfg, job)))
+    directory = quote(str(installed_path(cfg, job).parent))
     launcher = quote(str(CHECKOUT / "metalm-ops.sh"))  # rendered from the checkout the agent will run
-    return f"mkdir -p {quote(str(cfg.state_dir / 'logs'))} && {launcher} schedule print {job} > {dest}" f" && launchctl bootstrap gui/$(id -u) {dest}"
+    return (
+        f"mkdir -p {quote(str(cfg.state_dir / 'logs'))} {directory} && {launcher} schedule print {job} > {dest}" f" && launchctl bootstrap gui/$(id -u) {dest}"
+    )
 
 
 def has_own_time(plist: Path) -> bool:

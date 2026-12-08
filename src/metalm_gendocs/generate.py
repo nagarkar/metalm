@@ -87,7 +87,7 @@ def load_config(root: Path) -> Config:
 
 def _docstring(path: Path) -> str:
     try:
-        tree = ast.parse(path.read_text(), filename=str(path))
+        tree = ast.parse(path.read_bytes(), filename=str(path))
     except SyntaxError as exc:
         raise GenDocsError(f"{path}:{exc.lineno}: cannot parse: {exc.msg}") from exc
     return ast.get_docstring(tree, clean=True) or ""
@@ -233,7 +233,7 @@ def _cujs(root: Path, cfg: Config) -> list[Cuj]:
     for path in sorted(p for p in tests_root.rglob("test_*.py") if "__pycache__" not in p.parts):
         rel = path.relative_to(root).as_posix()
         try:
-            tree = ast.parse(path.read_text(), filename=rel)
+            tree = ast.parse(path.read_bytes(), filename=rel)
         except SyntaxError as exc:
             raise GenDocsError(f"{rel}:{exc.lineno}: cannot parse: {exc.msg}") from exc
 

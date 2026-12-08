@@ -113,9 +113,31 @@ def test_checkout_under_build_still_generates_source_docs(monkeypatch):
     monkeypatch.setattr(Path, "is_file", lambda path: path in files)
     monkeypatch.setattr(Path, "rglob", lambda path, pattern: iter(files) if path == src else iter(()))
     monkeypatch.setattr(Path, "read_text", lambda path: files[path])
+    monkeypatch.setattr(Path, "read_bytes", lambda path: files[path].encode("utf-8"))
     index = generate(root)["docs/generated/index.md"]
     assert "Shop: serves customers." in index
     assert "Build output: skip me." not in index
+
+
+@pytest.mark.parametrize(("encoding", "header"), [("utf-8-sig", ""), ("latin-1", "# coding: latin-1\n")])
+@pytest.mark.parametrize("target", ["source", "test"])
+def test_python_source_encodings(tmp_path: Path, encoding: str, header: str, target: str) -> None:
+    """Python descriptions and journey markers follow Python's source-encoding rules."""
+    if target == "source":
+        rel = "src/shop/__init__.py"
+        text = '"""Café: serves coffee."""\n'
+        output = "docs/generated/index.md"
+        expected = "Café: serves coffee."
+    else:
+        rel = "tests/test_cafe.py"
+        text = 'import pytest\n@pytest.mark.cuj("A customer visits the café.")\ndef test_visit():\n    pass\n'
+        output = "docs/generated/cujs.md"
+        expected = "A customer visits the café. (`tests/test_cafe.py::test_visit`)"
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((header + text).encode(encoding))
+
+    assert expected in generate(tmp_path)[output]
 
 
 def test_empty_repo_writes_placeholders(tmp_path: Path) -> None:

@@ -22,3 +22,10 @@ Scope: the layout and navigation of every served page. Serving, restarting and b
 - **Every app wears the SuperLM family mark.** Each repo with a served page or app window has its own icon in the SuperLM style (`brand/` in metalm): the rounded gradient tile, one bold white letter, the green spark top right. The app's own letter and gradient tell it apart; the shape, letter weight and spark never change.
 - **Made by metalm, copied into the repo.** A new app gets a row in `APPS` in `tools/notifier/make_brand.py` (a hue apart from the other apps and from the green spark), then `python3 tools/notifier/make_brand.py --app <repo> brand/<repo>/`. The repo copies that folder (favicon, touch and PWA icons, logo, light and dark wordmarks) into its served assets; never hand-draw or restyle it there.
 - **Every served page shows it:** `favicon.ico`, `favicon-32.png` and `apple-touch-icon.png` linked in the page head, and the icon or wordmark in the page header.
+
+## Colour
+Agent-drafted, not the owner's: the owner asked only that the palettes be referenced here.
+- **Palette source:** Sanzo Wada's 348 colour combinations (159 named colours with hex values) are in `guidelines/palettes/sanzo-wada/colors.json`; source, licence and the lookup command are in the `README.md` beside it.
+- **Pick one combination by number** (1 to 348; two, three or four colours) and use its colours as the page's palette: backgrounds, accents, chart series. Name the number in a comment beside the page's colour variables. Copy the hex values; never adjust one by eye.
+- **Check text contrast.** The combinations were chosen to look good together, not to be read as text on one another. Body text on its background meets WCAG AA (4.5:1; 3:1 for large text and icons); where no pair in the combination does, set text in near-black or near-white and keep the combination for surfaces and accents.
+- The app icons keep their own colours (Brand, above).

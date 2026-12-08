@@ -286,11 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def next_step(rows: list[Row], error: str, dry_run: bool, other: dict[str, Any], other_error: str) -> str:
-    if error:
-        return "gh auth status"
-    if any(r.state == "failed" for r in rows):
-        return "fix the failed repos, then run lm-sync again"
+def _other_mac_next_step(other: dict[str, Any], other_error: str, dry_run: bool) -> str:
+    """Recovery or preview guidance for the other Mac, or empty when neither applies."""
     if other_error:
         return "see the error, then run lm-sync again"
     if other.get("failed"):
@@ -304,6 +301,16 @@ def next_step(rows: list[Row], error: str, dry_run: bool, other: dict[str, Any],
         )
     if dry_run and (other.get("copied_here") or other.get("copied_there")):
         return "lm-sync"
+    return ""
+
+
+def next_step(rows: list[Row], error: str, dry_run: bool, other: dict[str, Any], other_error: str) -> str:
+    if error:
+        return "gh auth status"
+    if any(r.state == "failed" for r in rows):
+        return "fix the failed repos, then run lm-sync again"
+    if step := _other_mac_next_step(other, other_error, dry_run):
+        return step
     if any(r.warnings for r in rows) or other.get("unfinished_there"):
         return "commit and push the work listed, on a branch, before switching Macs"
     if dry_run and any(r.state.startswith("would") for r in rows):

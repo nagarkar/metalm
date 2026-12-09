@@ -384,6 +384,21 @@ def plan(here: dict[str, Any], there: dict[str, Any], takes: dict[str, str]) -> 
         if new is not None:
             result["state"]["items"][key] = fingerprint(salt, key, new)
 
+    def carry_missing(key: str, a: Optional[Item], b: Optional[Item], before: Optional[str]) -> None:
+        """Record a copy, deletion or conflict for an item present on only one Mac."""
+        present, side, empty = (b, "here", here) if a is None else (a, "there", there)
+        if not key.startswith("note:"):
+            rel = key.partition("#")[0]
+            checkout = next((c for c in here["checkouts"] + there["checkouts"] if f"/{c}/" in rel), None)
+            if not checkout or checkout in empty["checkouts"]:
+                carry(side, key, present, None)
+        elif before is None or key[len("note:") :].partition("/")[0] not in empty["note_folders"]:
+            carry(side, key, present, None)
+        elif before == fingerprint(salt, key, present):
+            carry("there" if side == "here" else "here", key, None, present)
+        else:
+            result["settle"][key] = "changed on one Mac, removed on the other"
+
     for key in sorted(set(here["items"]) | set(there["items"])):
         a, b = here["items"].get(key), there["items"].get(key)
         result["known"].add(key)
@@ -400,18 +415,7 @@ def plan(here: dict[str, Any], there: dict[str, Any], takes: dict[str, str]) -> 
             else:
                 carry(side, key, new, old)
         elif a is None or b is None:
-            present, side, empty = (b, "here", here) if a is None else (a, "there", there)
-            if not key.startswith("note:"):
-                rel = key.partition("#")[0]
-                checkout = next((c for c in here["checkouts"] + there["checkouts"] if f"/{c}/" in rel), None)
-                if not checkout or checkout in empty["checkouts"]:
-                    carry(side, key, present, None)
-            elif before is None or key[len("note:") :].partition("/")[0] not in empty["note_folders"]:
-                carry(side, key, present, None)
-            elif before == fingerprint(salt, key, present):
-                carry("there" if side == "here" else "here", key, None, present)
-            else:
-                result["settle"][key] = "changed on one Mac, removed on the other"
+            carry_missing(key, a, b, before)
         elif before is not None and before == fingerprint(salt, key, b):
             carry("there", key, a, b)
         elif before is not None and before == fingerprint(salt, key, a):

@@ -97,3 +97,15 @@ The ops dashboard: one page on loopback, one card per repo, refreshed in the bac
 `src/metalm_ops/status.py`
 
 Status collector: one green/amber/red row per check, per repo, for the dashboard and `status`.
+
+## `metalm_skill_width`
+
+`src/metalm_skill_width/__init__.py`
+
+metalm_skill_width: keeps skill markdown 80 columns wide.
+
+## `metalm_skill_width.__main__`
+
+`src/metalm_skill_width/__main__.py`
+
+_No docstring._

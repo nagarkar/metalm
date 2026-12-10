@@ -26,6 +26,11 @@ repos:
         language: script
         pass_filenames: false
         files: ^guidelines/
+      - id: skill-width   # same definition as .pre-commit-hooks.yaml; local because metalm ships it
+        name: skill files 80 columns
+        entry: env PYTHONPATH=src python3 -m metalm_skill_width
+        language: system
+        files: (^|/)(\.claude/)?skills/.*\.md$
       - id: no-env-files   # same definition as .pre-commit-hooks.yaml; local because metalm ships it
         name: no .env files in git
         language: fail

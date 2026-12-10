@@ -19,6 +19,7 @@ Rules that span modules, from each package's `Decisions:`. Owner rules end with 
 - `metalm_ops.improve`: Codex proposes; a Claude verifier must confirm the quoted claim, then two independent Claude calls review; both must approve clearly with confidence at least 0.8, and checks must pass, before Python merges. (owner)
 - `metalm_ops.improve`: Configured daytime slots never wake the Mac; changed-line demand supplements a weekly floor for every applicable lens. (owner)
 - `metalm_ops.improve`: Three judge-rejected PRs or five qualifying runs without a PR publish a visible brake in metalm; only the owner can resume it through an unbrake PR. (owner)
+- `metalm_skill_width`: The width is 80 characters, counted as Python `len`, for every skill file in every repo. (owner)
 
 ## Agent-drafted
 
@@ -27,3 +28,5 @@ Rules that span modules, from each package's `Decisions:`. Owner rules end with 
 - `metalm_ops`: A database on an unmounted volume is an error naming the volume, never a skip and never a created folder. Enforced by: tests/test_ops_backup.py::test_unmounted_volume_is_error.
 - `metalm_ops`: Every copy is taken with SQLite's online backup API and passes `PRAGMA integrity_check` before it counts; a copy that fails is deleted and the run is an error. Enforced by: tests/test_ops_backup.py::test_corrupt_copy_fails.
 - `metalm_ops.improve`: A live checkout is updated right after a merge, and again by the nightly job for what that missed, only when it is on main and the update touches none of its uncommitted files; git decides, and a checkout on another branch is reported, never switched.
+- `metalm_skill_width`: Long lines are broken, never refilled with their neighbours: the author's line structure (one statement per line, short key lines) is kept, and the change is exactly the long lines. Enforced by: tests/test_skill_width.py::test_short_neighbours_untouched.
+- `metalm_skill_width`: The result is stable: running it on its own output changes nothing. Enforced by: tests/test_skill_width.py::test_idempotent.

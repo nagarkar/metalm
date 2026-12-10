@@ -43,7 +43,7 @@ from pathlib import Path
 
 WIDTH = 80
 
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _MARKER_START = re.compile(r"^\s*<!--\s*([\w.-]+):start\s*-->")
 _MARKER_END = "<!--\\s*{name}:end\\s*-->"
 _PREFIX = re.compile(r"^(?P<quote>(?:\s*>\s?)*)(?P<indent>\s*)" r"(?P<marker>(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?")
@@ -173,7 +173,7 @@ def rewrap(text: str) -> str:
         stripped = line.strip()
         fm = _FENCE.match(line)
         if fence:
-            if fm and fm.group(1) == fence:
+            if fm and fm.group(1).startswith(fence) and not line[fm.end() :].strip():
                 fence = None
                 out.append(line)
             elif len(line) > WIDTH and (c := _TRAILING_COMMENT.match(line)):

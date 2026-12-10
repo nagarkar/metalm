@@ -1,5 +1,7 @@
 """Source: guidelines/coding.md#surfaces: skill files are 80 columns wide."""
 
+import pytest
+
 from metalm_skill_width import main, rewrap
 
 LONG = "This sentence is deliberately long so that it runs well past the eighty " "column limit that skill files keep."
@@ -64,6 +66,18 @@ def test_fence_comment_moves_above_command():
 def test_fence_without_comment_is_kept():
     text = "```\n" + "a" * 120 + "\n```"
     assert rewrap(text) == text
+
+
+@pytest.mark.parametrize("marker", ["`", "~"])
+@pytest.mark.parametrize("inner_length,suffix", [(3, ""), (4, "example")])
+@pytest.mark.parametrize("closing_length", [4, 5])
+def test_fence_closes_only_on_a_matching_delimiter(marker, inner_length, suffix, closing_length):
+    inner = marker * inner_length + suffix
+    block = f"{marker * 4}markdown\n{inner}\n{LONG}\n{marker * 3}\n{marker * closing_length}"
+    text = block + "\n\n" + LONG
+    out = rewrap(text)
+    assert out == block + "\n\n" + rewrap(LONG)
+    assert rewrap(out) == out
 
 
 def test_wide_table_becomes_list():

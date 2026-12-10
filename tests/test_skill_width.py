@@ -83,6 +83,19 @@ def test_narrow_table_is_kept():
     assert rewrap(text) == text
 
 
+def test_table_conversion_resumes_at_following_prose():
+    table = f"| Ask | Verb |\n|---|---|\n| {LONG} | `x help` |"
+    converted = rewrap(table)
+    assert converted.startswith("- This sentence")
+    assert rewrap(table + "\n" + LONG) == converted + "\n" + rewrap(LONG)
+
+
+def test_pipe_rows_without_separator_are_kept():
+    rows = f"| {LONG} |\n| another row |"
+    assert rewrap(rows) == rows
+    assert rewrap(rows + "\n" + LONG) == rows + "\n" + rewrap(LONG)
+
+
 def test_indented_code_block_is_kept():
     text = "para\n\n    " + "x " * 60
     assert rewrap(text) == text

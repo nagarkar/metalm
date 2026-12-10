@@ -143,6 +143,18 @@ def _table_to_list(rows: list[str]) -> list[str]:
     return out
 
 
+def _rewrap_table_block(lines: list[str], start: int) -> tuple[list[str], int]:
+    """Return consecutive pipe rows, converted if wide, and the next input position."""
+    j = start
+    while j < len(lines) and lines[j].strip().startswith("|"):
+        j += 1
+    rows = lines[start:j]
+    is_table = len(rows) >= 2 and _TABLE_SEP.match(rows[1])
+    if is_table and any(len(r) > WIDTH for r in rows):
+        return _table_to_list(rows), j
+    return rows, j
+
+
 def rewrap(text: str) -> str:
     """Return `text` with every breakable line at most 80 characters."""
     lines = text.split("\n")
@@ -186,16 +198,8 @@ def rewrap(text: str) -> str:
             i = j + 1
             continue
         if stripped.startswith("|"):
-            j = i
-            while j < len(lines) and lines[j].strip().startswith("|"):
-                j += 1
-            rows = lines[i:j]
-            is_table = len(rows) >= 2 and _TABLE_SEP.match(rows[1])
-            if is_table and any(len(r) > WIDTH for r in rows):
-                out.extend(_table_to_list(rows))
-            else:
-                out.extend(rows)
-            i = j
+            rows, i = _rewrap_table_block(lines, i)
+            out.extend(rows)
             prev_blank = False
             continue
         if not stripped:

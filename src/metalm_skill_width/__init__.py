@@ -155,16 +155,21 @@ def _rewrap_table_block(lines: list[str], start: int) -> tuple[list[str], int]:
     return rows, j
 
 
+def _frontmatter_end(lines: list[str]) -> int:
+    """Return the position after closed opening frontmatter, or zero."""
+    if lines and lines[0].strip() == "---":
+        end = next((n for n in range(1, len(lines)) if lines[n].strip() == "---"), None)
+        if end is not None:
+            return end + 1
+    return 0
+
+
 def rewrap(text: str) -> str:
     """Return `text` with every breakable line at most 80 characters."""
     lines = text.split("\n")
     out: list[str] = []
-    i = 0
-    if lines and lines[0].strip() == "---":
-        end = next((n for n in range(1, len(lines)) if lines[n].strip() == "---"), None)
-        if end is not None:
-            out.extend(lines[: end + 1])
-            i = end + 1
+    i = _frontmatter_end(lines)
+    out.extend(lines[:i])
     fence: str | None = None
     in_list = False
     prev_blank = True

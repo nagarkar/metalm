@@ -57,6 +57,17 @@ def test_frontmatter_heading_html_and_markers_are_kept():
     assert rewrap(text) == text
 
 
+@pytest.mark.parametrize("delimiter", ["---", "  ---  "])
+def test_frontmatter_ends_at_first_closing_delimiter(delimiter):
+    block = f"{delimiter}\ndescription: {LONG}\n{delimiter}"
+    text = block + "\n" + LONG + "\n---"
+    assert rewrap(text) == block + "\n" + rewrap(LONG) + "\n---"
+
+
+def test_unterminated_frontmatter_is_formatted_as_prose():
+    assert rewrap("---\n" + LONG) == "---\n" + rewrap(LONG)
+
+
 def test_fence_comment_moves_above_command():
     text = "```bash\n" + "python3 $H index --write" + " " * 8 + "# " + "regenerate " * 6 + "\n```"
     out = rewrap(text).split("\n")

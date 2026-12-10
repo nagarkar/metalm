@@ -175,6 +175,7 @@ def only_here(path: Path) -> list[str]:
 
 
 def default_branch(path: Path) -> str:
+    """Return the branch from local origin/HEAD in the checkout at `path`, or "main" if the lookup fails or its output has no slash."""
     code, out, _ = git(path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     return out.split("/", 1)[1] if code == 0 and "/" in out else "main"
 

@@ -18,5 +18,6 @@
 
 ## Agent skills
 
-- Issue tracker: GitHub issues on `nagarkar/<repo>`. See `docs/agents/issue-tracker.md`.
+- Issue tracker: GitHub issues on `nagarkar/<repo>`. See
+  `docs/agents/issue-tracker.md`.
 - Triage labels: defaults. See `docs/agents/triage-labels.md`.

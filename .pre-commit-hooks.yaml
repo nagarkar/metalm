@@ -12,3 +12,9 @@
   language: fail
   entry: "a .env* file is staged; it never enters git (guidelines/coding.md#security-and-secrets). Unstage it: git restore --staged <path>"
   files: (^|/)\.env
+- id: skill-width
+  name: skill files 80 columns
+  description: Breaks skill markdown lines longer than 80 characters without changing a word (guidelines/coding.md#surfaces); stops the commit when it changed a file.
+  entry: metalm-skill-width
+  language: python
+  files: (^|/)(\.claude/)?skills/.*\.md$

@@ -12,6 +12,7 @@ brand = ["Pillow>=10"]  # tools/notifier/make_brand.py
 [project.scripts]
 metalm-gendocs = "metalm_gendocs.cli:main"
 metalm-ops = "metalm_ops.cli:main"
+metalm-skill-width = "metalm_skill_width:main"
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -164,6 +164,15 @@ def _frontmatter_end(lines: list[str]) -> int:
     return 0
 
 
+def _generated_block_end(lines: list[str], start: int, name: str) -> int:
+    """Return the matching end-marker position, or len(lines) if absent."""
+    end_re = re.compile(_MARKER_END.format(name=re.escape(name)))
+    j = start
+    while j < len(lines) and not end_re.search(lines[j]):
+        j += 1
+    return j
+
+
 def rewrap(text: str) -> str:
     """Return `text` with every breakable line at most 80 characters."""
     lines = text.split("\n")
@@ -195,10 +204,7 @@ def rewrap(text: str) -> str:
             continue
         mk = _MARKER_START.match(line)
         if mk:
-            end_re = re.compile(_MARKER_END.format(name=re.escape(mk.group(1))))
-            j = i
-            while j < len(lines) and not end_re.search(lines[j]):
-                j += 1
+            j = _generated_block_end(lines, i, mk.group(1))
             out.extend(lines[i : j + 1])
             i = j + 1
             continue

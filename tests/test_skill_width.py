@@ -68,6 +68,18 @@ def test_unterminated_frontmatter_is_formatted_as_prose():
     assert rewrap("---\n" + LONG) == "---\n" + rewrap(LONG)
 
 
+@pytest.mark.parametrize(
+    "block,suffix",
+    [
+        (f"<!-- tools.index:start -->\n<!-- toolsXindex:end -->\n{LONG}\n<!-- tools.index:end -->", "\n" + LONG),
+        (f"<!-- tools-index:start -->\n{LONG}\n<!-- other:end -->\n{LONG}", ""),
+        ("<!-- tools-index:start --><!-- tools-index:end -->", "\n" + LONG),
+    ],
+)
+def test_generated_block_boundaries(block, suffix):
+    assert rewrap(block + suffix) == block + rewrap(suffix)
+
+
 def test_fence_comment_moves_above_command():
     text = "```bash\n" + "python3 $H index --write" + " " * 8 + "# " + "regenerate " * 6 + "\n```"
     out = rewrap(text).split("\n")

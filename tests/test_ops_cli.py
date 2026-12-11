@@ -85,6 +85,66 @@ def test_improve_parser_preserves_argument_constraints(words):
     assert exc.value.code == 2
 
 
+@pytest.mark.parametrize("json_output", [False, True])
+@pytest.mark.parametrize("ok", [False, True])
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        ({}, "\n"),
+        (
+            {
+                "repo": "alm",
+                "started": " now\n ",
+                "lens": "modularity",
+                "outcome": "proposed",
+                "pr_url": "https://example.test/pr/1",
+                "reason": " ready ",
+                "title": "Extract formatter",
+                "body": "First line\nSecond line",
+                "D": 0,
+                "T": 2,
+                "today": 1,
+                "overdue": 0,
+                "due": True,
+                "diff_stat": "one file changed",
+                "finding": "complexity",
+                "tokens_in": 10,
+                "tokens_cached": 2,
+                "tokens_out": 3,
+                "brake_error": "unavailable",
+                "gates": {"tests": True, "lint": False},
+            },
+            "alm now modularity proposed https://example.test/pr/1 ready\n"
+            "Extract formatter\nFirst line\nSecond line\n"
+            "D=0 T=2 today=1 overdue=0 due=True\n"
+            "one file changed\n"
+            "finding: complexity; proposer tokens in=10 cached=2 out=3\n"
+            "brake failed: unavailable\ngates: tests=True, lint=False\n",
+        ),
+    ],
+)
+def test_improve_run_row_output(tmp_path, capsys, monkeypatch, row, expected, ok, json_output):
+    """Run records retain text details, JSON contents and success/failure exits."""
+    cfg = make_cfg(tmp_path, databases=[])
+    board = {"ok": ok, "rows": [row]}
+    monkeypatch.setattr(cli, "load", lambda path: cfg)
+
+    def run(config, **kwargs):
+        assert config is cfg
+        assert kwargs == {"repo": "alm", "dry_run": True, "no_pr": False, "lens": None}
+        return board
+
+    monkeypatch.setattr(cli.improve, "run", run)
+    argv = ["improve", "run", "--repo", "alm", "--dry-run"] + (["--json"] if json_output else [])
+    assert cli.main(argv) == (0 if ok else 1)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if json_output:
+        assert json.loads(captured.out) == board
+    else:
+        assert captured.out == expected
+
+
 def test_help_lists_every_leaf(capsys):
     cli.main(["help"])
     out = capsys.readouterr().out

@@ -188,24 +188,32 @@ def sync(path: Path, dry_run: bool) -> Row:
         return Row(path.name, "failed", f"cannot inspect local work: {error}")
 
 
-def _sync(path: Path, dry_run: bool) -> Row:
-    name = path.name
-    if not origin_name(path):
-        return Row(name, "skipped", "has no origin remote", only_here(path))
-    branch = default_branch(path)
+def _remote_target(path: Path, branch: str, dry_run: bool) -> tuple[str, str]:
+    """Return the remote commit and an empty error, or an empty commit and the failure message."""
     upstream = f"refs/remotes/origin/{branch}"
     if dry_run:
         code, out, err = git(path, "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
         target = out.split("\t")[0]
         if code != 0:
-            return Row(name, "failed", f"cannot read origin/{branch}: {reason(err)}", only_here(path))
+            return "", f"cannot read origin/{branch}: {reason(err)}"
     else:
         code, _, err = git(path, "fetch", "--quiet", "origin")
         if code != 0:
-            return Row(name, "failed", f"fetch: {reason(err)}", only_here(path))
+            return "", f"fetch: {reason(err)}"
         code, target, _ = git(path, "rev-parse", "--verify", "--quiet", upstream)
         if code != 0:
-            return Row(name, "failed", f"origin has no branch {branch}", only_here(path))
+            return "", f"origin has no branch {branch}"
+    return target, ""
+
+
+def _sync(path: Path, dry_run: bool) -> Row:
+    name = path.name
+    if not origin_name(path):
+        return Row(name, "skipped", "has no origin remote", only_here(path))
+    branch = default_branch(path)
+    target, error = _remote_target(path, branch, dry_run)
+    if error:
+        return Row(name, "failed", error, only_here(path))
 
     warnings = only_here(path)
     _, head, _ = git(path, "symbolic-ref", "--short", "-q", "HEAD")

@@ -209,6 +209,26 @@ def _improve_update(args, cfg: Config) -> int:
     return 0 if board["ok"] or args.alert else 1
 
 
+def _improve_run_lines(row: dict) -> list[str]:
+    """Format one improvement-run record, including its optional details."""
+    lines = [" ".join(" ".join(str(row.get(key, "")).split()) for key in ("repo", "started", "lens", "outcome", "pr_url", "reason")).strip()]
+    if row.get("title"):
+        lines.append(row["title"])
+    if row.get("body"):
+        lines.append(row["body"])
+    if "D" in row:
+        lines.append(" ".join(f"{key}={row.get(key, '')}" for key in ("D", "T", "today", "overdue", "due")))
+    if row.get("diff_stat"):
+        lines.append(row["diff_stat"])
+    if row.get("finding"):
+        lines.append(f"finding: {row['finding']}; proposer tokens in={row.get('tokens_in')} cached={row.get('tokens_cached')} out={row.get('tokens_out')}")
+    if row.get("brake_error"):
+        lines.append("brake failed: " + row["brake_error"])
+    if row.get("gates"):
+        lines.append("gates: " + ", ".join(f"{name}={value}" for name, value in row["gates"].items()))
+    return lines
+
+
 def dispatch(args, parser: argparse.ArgumentParser) -> int:
     leaf = args.leaf
     if leaf == ("help", None):
@@ -258,23 +278,7 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
                 + " ".join(f"{key}={repository.get(key, '')}" for key in ("D", "T", "today", "overdue"))
             )
         for row in board.get("rows", []):
-            lines.append(" ".join(" ".join(str(row.get(key, "")).split()) for key in ("repo", "started", "lens", "outcome", "pr_url", "reason")).strip())
-            if row.get("title"):
-                lines.append(row["title"])
-            if row.get("body"):
-                lines.append(row["body"])
-            if "D" in row:
-                lines.append(" ".join(f"{key}={row.get(key, '')}" for key in ("D", "T", "today", "overdue", "due")))
-            if row.get("diff_stat"):
-                lines.append(row["diff_stat"])
-            if row.get("finding"):
-                lines.append(
-                    f"finding: {row['finding']}; proposer tokens in={row.get('tokens_in')} cached={row.get('tokens_cached')} out={row.get('tokens_out')}"
-                )
-            if row.get("brake_error"):
-                lines.append("brake failed: " + row["brake_error"])
-            if row.get("gates"):
-                lines.append("gates: " + ", ".join(f"{name}={value}" for name, value in row["gates"].items()))
+            lines.extend(_improve_run_lines(row))
         hunt = board.get("hunt")
         if hunt:
             reading = "quota not read" if hunt.get("used") is None else f"{hunt['used']:g}% of the week used, {hunt['allowed']:g}% planned by now"

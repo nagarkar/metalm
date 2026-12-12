@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# lm-serve-check: before serving an app's page, see whether another of the owner's Macs already serves it
+# (tools/lm_serve_check.py says how).
+#   lm-serve-check PORT [--json] [--timeout SECONDS]     exit 0 free, 3 served on another Mac, 2 no Tailscale
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
+exec python3 -B "$HERE/../tools/lm_serve_check.py" "$@"

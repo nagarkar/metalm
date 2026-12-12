@@ -52,6 +52,7 @@ def test_install_rerun_and_uninstall_restore_the_owner_file(home: Path) -> None:
     assert os.readlink(home / ".local/bin/lm-sync") == str(ROOT / "bin/lm-sync")
     assert os.readlink(home / ".local/bin/lm-remote-test") == str(ROOT / "bin/lm-remote-test")
     assert os.readlink(home / ".local/bin/lm-keys") == str(ROOT / "bin/lm-keys")
+    assert os.readlink(home / ".local/bin/lm-serve-check") == str(ROOT / "bin/lm-serve-check")
     assert [p.name for p in (home / ".claude").glob("CLAUDE.md.bak.*")]
 
     before = snapshot(home)

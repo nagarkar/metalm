@@ -248,10 +248,8 @@ def parse(data: dict) -> Config:
     )
 
 
-def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
-    if "improve" not in data:
-        return None
-    settings = data["improve"]
+def _improve_settings(settings: dict) -> dict:
+    """Validate shared improvement settings and normalize slots and decay."""
     _check("improve", settings, KNOWN["improve"])
     slots = settings.get("slots", Improve().slots)
     if not 1 <= len(slots) <= 8 or any(not isinstance(slot, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", slot) for slot in slots):
@@ -265,7 +263,13 @@ def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
         raise ConfigError("improve.lines_per_run: must be positive")
     if settings.get("quota_target_percent", 0) > 100:
         raise ConfigError("improve.quota_target_percent: expected 0 to 100")
-    settings = {**settings, "slots": tuple(slots), "decay": tuple(float(value) for value in decay)}
+    return {**settings, "slots": tuple(slots), "decay": tuple(float(value) for value in decay)}
+
+
+def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
+    if "improve" not in data:
+        return None
+    settings = _improve_settings(data["improve"])
     configured = {repository.name: repository for repository in repositories}
     selected: list[ImproveRepo] = []
     seen: set[str] = set()

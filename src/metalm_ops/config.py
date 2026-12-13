@@ -181,6 +181,25 @@ def _path(text: str) -> Path:
     return Path(text).expanduser()
 
 
+def _databases(rows: list[dict]) -> list[Database]:
+    """Validate database entries in order and expand their paths."""
+    databases = []
+    seen: set[tuple[str, str]] = set()
+    for i, row in enumerate(rows):
+        where = f"database[{i}]"
+        _check(where, row, KNOWN["database"])
+        for key in ("repo", "name", "path"):
+            if key not in row:
+                raise ConfigError(f"{where}: {key} is required")
+        if not NAME_RE.match(row["repo"]) or not NAME_RE.match(row["name"]):
+            raise ConfigError(f"{where}: repo and name must be lowercase letters, digits, - or _")
+        if (row["repo"], row["name"]) in seen:
+            raise ConfigError(f"{where}: {row['repo']}/{row['name']} is listed twice")
+        seen.add((row["repo"], row["name"]))
+        databases.append(Database(row["repo"], row["name"], _path(row["path"])))
+    return databases
+
+
 def parse(data: dict) -> Config:
     """Validate a parsed ops.toml and build the Config."""
     top = {k: v for k, v in data.items() if k not in TABLES | ARRAYS}
@@ -205,20 +224,7 @@ def parse(data: dict) -> Config:
     if backup.keep_local < 1:
         raise ConfigError("backup.keep_local: must be at least 1")
 
-    databases = []
-    seen: set[tuple[str, str]] = set()
-    for i, row in enumerate(data.get("database", [])):
-        where = f"database[{i}]"
-        _check(where, row, KNOWN["database"])
-        for key in ("repo", "name", "path"):
-            if key not in row:
-                raise ConfigError(f"{where}: {key} is required")
-        if not NAME_RE.match(row["repo"]) or not NAME_RE.match(row["name"]):
-            raise ConfigError(f"{where}: repo and name must be lowercase letters, digits, - or _")
-        if (row["repo"], row["name"]) in seen:
-            raise ConfigError(f"{where}: {row['repo']}/{row['name']} is listed twice")
-        seen.add((row["repo"], row["name"]))
-        databases.append(Database(row["repo"], row["name"], _path(row["path"])))
+    databases = _databases(data.get("database", []))
 
     repos = []
     for i, row in enumerate(data.get("repo", [])):

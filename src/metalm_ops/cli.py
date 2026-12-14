@@ -229,6 +229,26 @@ def _improve_run_lines(row: dict) -> list[str]:
     return lines
 
 
+def _improve_board(args, cfg: Config) -> dict:
+    """Execute the selected improvement operation and return its result board."""
+    leaf = args.leaf
+    if leaf[1] == "run":
+        board = improve.run(cfg, repo=args.repo, dry_run=args.dry_run, no_pr=args.no_pr, lens=args.lens)
+    elif leaf[1] == "labels":
+        board = improve.labels(cfg, repo=args.repo, dry_run=args.dry_run)
+    elif leaf[1] == "signals":
+        board = improve.signals_board(cfg, repo=args.repo, timings=args.timings)
+    elif leaf[1] == "unbrake":
+        from metalm_ops.improve import brake
+
+        board = brake.unbrake(cfg, repo=args.repo, why=args.why, dry_run=args.dry_run)
+    elif args.wait_merge:
+        board = improve.wait_merge(cfg, minutes=args.wait_merge, since=args.since, repo=args.repo)
+    else:
+        board = improve.status(cfg, repo=args.repo)
+    return board
+
+
 def dispatch(args, parser: argparse.ArgumentParser) -> int:
     leaf = args.leaf
     if leaf == ("help", None):
@@ -244,20 +264,7 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
     if leaf == ("improve", "update"):
         return _improve_update(args, cfg)
     if leaf[0] == "improve":
-        if leaf[1] == "run":
-            board = improve.run(cfg, repo=args.repo, dry_run=args.dry_run, no_pr=args.no_pr, lens=args.lens)
-        elif leaf[1] == "labels":
-            board = improve.labels(cfg, repo=args.repo, dry_run=args.dry_run)
-        elif leaf[1] == "signals":
-            board = improve.signals_board(cfg, repo=args.repo, timings=args.timings)
-        elif leaf[1] == "unbrake":
-            from metalm_ops.improve import brake
-
-            board = brake.unbrake(cfg, repo=args.repo, why=args.why, dry_run=args.dry_run)
-        elif args.wait_merge:
-            board = improve.wait_merge(cfg, minutes=args.wait_merge, since=args.since, repo=args.repo)
-        else:
-            board = improve.status(cfg, repo=args.repo)
+        board = _improve_board(args, cfg)
         lines = [" ".join(str(row.get(key) or "") for key in ("finished", "repo", "lens", "pr_url", "title", "finding")) for row in board.get("merged", [])]
         if "reason" in board and "merged" in board:
             lines.append(board["reason"])

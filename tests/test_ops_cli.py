@@ -145,6 +145,53 @@ def test_improve_run_row_output(tmp_path, capsys, monkeypatch, row, expected, ok
         assert captured.out == expected
 
 
+@pytest.mark.parametrize("ok", [False, True])
+@pytest.mark.parametrize(
+    "words, target, expected",
+    [
+        (
+            ["run", "--no-pr", "--lens", "modularity"],
+            "run",
+            {"repo": "alm", "dry_run": False, "no_pr": True, "lens": "modularity"},
+        ),
+        (["labels", "--dry-run"], "labels", {"repo": "alm", "dry_run": True}),
+        (["signals", "--timings"], "signals_board", {"repo": "alm", "timings": True}),
+        (
+            ["unbrake", "--why", "resume it", "--dry-run"],
+            "unbrake",
+            {"repo": "alm", "why": "resume it", "dry_run": True},
+        ),
+        (
+            ["status", "--wait-merge", "5", "--since", "2026-12-01"],
+            "wait_merge",
+            {"minutes": 5, "since": "2026-12-01", "repo": "alm"},
+        ),
+        (["status"], "status", {"repo": "alm"}),
+    ],
+)
+def test_improve_commands_preserve_execution(tmp_path, capsys, monkeypatch, words, target, expected, ok):
+    """Improvement commands retain operation arguments, result boards and exit codes."""
+    from metalm_ops.improve import brake
+
+    cfg = make_cfg(tmp_path, databases=[])
+    board = {"ok": ok, "next": "review the result"}
+    calls = []
+    monkeypatch.setattr(cli, "load", lambda path: cfg)
+
+    def execute(config, **kwargs):
+        assert config is cfg
+        calls.append(kwargs)
+        return board
+
+    module = brake if target == "unbrake" else cli.improve
+    monkeypatch.setattr(module, target, execute)
+    assert cli.main(["improve", *words, "--repo", "alm", "--json"]) == (0 if ok else 1)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == board
+    assert calls == [expected]
+
+
 def test_help_lists_every_leaf(capsys):
     cli.main(["help"])
     out = capsys.readouterr().out

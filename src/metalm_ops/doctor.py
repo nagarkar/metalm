@@ -136,15 +136,10 @@ def _signals_check() -> Finding:
     return Finding("improve signals", True, f"{len(report['findings'])} findings on metalm, every signal ran")
 
 
-def improve_checks(configuration: Config) -> list[Finding]:
-    """Check the opt-in auto-improve dependencies without running either agent."""
-    from metalm_ops.improve import agents, brake
-    from metalm_ops.improve.run import LABELS, ImproveError, newest_prompt
-
-    settings = configuration.improve
-    if settings is None:
-        return [Finding("auto-improve", True, "not configured; disabled", required=False)]
-    from metalm_ops.improve import lenses
+def _improve_prompts_check() -> Finding:
+    """Validate packaged lenses, prompts and their output schema references."""
+    from metalm_ops.improve import agents, lenses
+    from metalm_ops.improve.run import ImproveError, newest_prompt
 
     try:
         for name in (*lenses.NAMES, lenses.HUNT):
@@ -162,7 +157,18 @@ def improve_checks(configuration: Config) -> list[Finding]:
         prompt_finding = Finding("improve lenses and prompts", True, "all packaged front matter parses")
     except (ValueError, OSError, ImproveError) as error:
         prompt_finding = Finding("improve lenses and prompts", False, str(error), "reinstall metalm from its main checkout")
-    findings = [prompt_finding, _signals_check()]
+    return prompt_finding
+
+
+def improve_checks(configuration: Config) -> list[Finding]:
+    """Check the opt-in auto-improve dependencies without running either agent."""
+    from metalm_ops.improve import agents, brake
+    from metalm_ops.improve.run import LABELS, ImproveError
+
+    settings = configuration.improve
+    if settings is None:
+        return [Finding("auto-improve", True, "not configured; disabled", required=False)]
+    findings = [_improve_prompts_check(), _signals_check()]
     codex = agents.codex_binary(settings)
     claude = agents.claude_binary(settings)
     for name, executable in (("codex_bin", codex), ("claude_bin", claude)):

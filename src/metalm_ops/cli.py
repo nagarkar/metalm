@@ -249,6 +249,17 @@ def _improve_board(args, cfg: Config) -> dict:
     return board
 
 
+def _dispatch_chain(args, cfg: Config) -> int:
+    if args.dry_run:
+        _board(args, {"then": list(cfg.backup.then), "next": "metalm-ops chain"}, list(cfg.backup.then) or ["no jobs follow the backup"])
+        return 0
+    done = chain.run(cfg)
+    bad = [row for row in done if not row.ok]
+    lines = [f"{'ok  ' if row.ok else 'FAIL'} {row.label}: {row.detail}" for row in done] or ["no jobs follow the backup"]
+    _board(args, {"ok": not bad, "jobs": [asdict(row) for row in done], "next": "metalm-ops doctor" if bad else "metalm-ops status"}, lines)
+    return 1 if bad else 0
+
+
 def dispatch(args, parser: argparse.ArgumentParser) -> int:
     leaf = args.leaf
     if leaf == ("help", None):
@@ -310,14 +321,7 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
         _board(args, {**result, "red": reds, "next": f"open the dashboard (port {cfg.port})"}, lines)
         return 0
     if leaf == ("chain", None):
-        if args.dry_run:
-            _board(args, {"then": list(cfg.backup.then), "next": "metalm-ops chain"}, list(cfg.backup.then) or ["no jobs follow the backup"])
-            return 0
-        done = chain.run(cfg)
-        bad = [row for row in done if not row.ok]
-        lines = [f"{'ok  ' if row.ok else 'FAIL'} {row.label}: {row.detail}" for row in done] or ["no jobs follow the backup"]
-        _board(args, {"ok": not bad, "jobs": [asdict(row) for row in done], "next": "metalm-ops doctor" if bad else "metalm-ops status"}, lines)
-        return 1 if bad else 0
+        return _dispatch_chain(args, cfg)
     if leaf == ("serve", None):
         server.serve(cfg, args.port or cfg.port)
         return 0

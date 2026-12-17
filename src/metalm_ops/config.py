@@ -272,6 +272,18 @@ def _improve_settings(settings: dict) -> dict:
     return {**settings, "slots": tuple(slots), "decay": tuple(float(value) for value in decay)}
 
 
+def _check_improve_thresholds(row: dict, location: str) -> None:
+    """Validate measurement threshold overrides for one improvement repository."""
+    from metalm_ops.improve.signals import THRESHOLDS
+
+    limits = row.get("thresholds", {})
+    for key, value in limits.items():
+        if key not in THRESHOLDS:
+            raise ConfigError(f"{location}.thresholds: unknown {key!r}; expected {', '.join(THRESHOLDS)}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ConfigError(f"{location}.thresholds.{key}: expected a positive number")
+
+
 def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
     if "improve" not in data:
         return None
@@ -311,14 +323,7 @@ def _improve(data: dict, repositories: list[Repo]) -> Improve | None:
             raise ConfigError(f"{location}.lenses: unknown lens; expected {', '.join((*NAMES, HUNT))}")
         if chosen is not None and len(set(chosen)) != len(chosen):
             raise ConfigError(f"{location}.lenses: duplicate lens")
-        from metalm_ops.improve.signals import THRESHOLDS
-
-        limits = row.get("thresholds", {})
-        for key, value in limits.items():
-            if key not in THRESHOLDS:
-                raise ConfigError(f"{location}.thresholds: unknown {key!r}; expected {', '.join(THRESHOLDS)}")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                raise ConfigError(f"{location}.thresholds.{key}: expected a positive number")
+        _check_improve_thresholds(row, location)
         selected.append(ImproveRepo(**{**row, "exclude": tuple(excluded), "lenses": tuple(chosen) if chosen is not None else None}))
     return Improve(**{key: value for key, value in settings.items() if key != "repo"}, repos=tuple(selected))
 

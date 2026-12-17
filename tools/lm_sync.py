@@ -364,6 +364,10 @@ def board(rows: list[Row], step: str, other: dict[str, Any], dry_run: bool) -> s
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run synchronization or its preview using argv (process arguments when None), and print a text or JSON report.
+
+    Return 0 on success or 1 for an invalid root, invalid --take side, or a reported synchronization failure.
+    """
     args = build_parser().parse_args(argv)
     root = args.root.expanduser()
     if not root.is_dir():

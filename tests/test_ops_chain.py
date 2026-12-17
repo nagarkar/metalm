@@ -89,6 +89,27 @@ def test_the_verb_lists_without_starting_and_exits_1_on_a_job_that_did_not_run(t
     assert cli.main(["chain"]) == 1 and "FAIL gone: not loaded" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "then, dry_run, exit_code, expected",
+    [
+        ([], True, 0, "no jobs follow the backup\nnext: metalm-ops chain\n"),
+        (["a"], True, 0, "a\nnext: metalm-ops chain\n"),
+        ([], False, 0, "no jobs follow the backup\nnext: metalm-ops status\n"),
+        (["a"], False, 0, "ok   a: started\nnext: metalm-ops status\n"),
+        (["gone"], False, 1, "FAIL gone: not loaded\nnext: metalm-ops doctor\n"),
+    ],
+)
+def test_chain_command_preserves_text_and_exit(tmp_path, launchd, monkeypatch, capsys, then, dry_run, exit_code, expected):
+    fake = launchd({"a": 1})
+    cfg = make_cfg(tmp_path, databases=[], then=then)
+    monkeypatch.setattr(cli, "load", lambda path: cfg)
+    assert cli.main(["chain"] + (["--dry-run"] if dry_run else [])) == exit_code
+    captured = capsys.readouterr()
+    assert captured.out == expected
+    assert captured.err == ""
+    assert [label for label, *_ in fake.log] == ([] if dry_run or then != ["a"] else ["a"])
+
+
 def test_doctor_names_a_follower_that_is_missing_or_still_has_an_hour(tmp_path, launchd, monkeypatch):
     launchd({"a": 1})
     monkeypatch.setenv("HOME", str(tmp_path))

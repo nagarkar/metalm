@@ -44,11 +44,31 @@ def wake_covers(job: tuple[int, int], wakes: list[tuple[int, int]]) -> bool:
     return any(1 <= (start - (h * 60 + m)) % 1440 <= 30 for h, m in wakes)
 
 
+def remote_database(db) -> Finding:
+    """A database on another Mac: present there, and reachable by a key login."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+
+    from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
+
+    try:
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
+                              capture_output=True, timeout=30, check=False)
+        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
+                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        ok, detail = False, f"{db.host} does not answer: {exc}"
+    return Finding(f"database {db.repo}/{db.name}", ok, detail,
+                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+
+
 def check(cfg: Config) -> list[Finding]:
     out = []
     parent = cfg.backup.local_dir.parent
     out.append(Finding("local backup folder", parent.is_dir(), str(cfg.backup.local_dir), f"mkdir -p {parent}"))
     for db in cfg.databases:
+        if db.host:
+            out.append(remote_database(db))
+            continue
         volume = unmounted_volume(db.path)
         ok = volume is None and db.path.is_file()
         detail = f"volume {volume} not mounted" if volume else ("present" if ok else f"missing: {db.path}")

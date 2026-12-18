@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -201,3 +202,50 @@ def test_example_config_parses():
     cfg = parse(tomllib.loads((Path(__file__).parents[1] / "ops.example.toml").read_text()))
     assert (cfg.backup.keep_local, cfg.backup.keep_daily, cfg.backup.keep_weekly, cfg.backup.keep_monthly) == (7, 7, 4, 12)
     assert cfg.port == 8700
+
+
+def _local_ssh(monkeypatch, calls=None):
+    """Stand in for ssh: run the script here, as the other Mac's shell would."""
+    def fake(host, script):
+        if calls is not None:
+            calls.append(host)
+        return ["/bin/bash", "-c", script]
+    monkeypatch.setattr(backup, "ssh_command", fake)
+
+
+def test_a_database_on_another_mac_is_pulled_and_verified(tmp_path, monkeypatch):
+    calls = []
+    _local_ssh(monkeypatch, calls)
+    source = make_db(tmp_path / "there" / "prospects.sqlite", rows=3)
+    cfg = make_cfg(tmp_path, databases=[{"repo": "podlm", "name": "prospects",
+                                         "host": "lm-worker", "path": str(source)}])
+    row = backup.run(cfg)
+    assert row["ok"] and calls == ["lm-worker"]
+    assert "from lm-worker" in row["items"][0]["detail"]
+    copy = backup.run_dirs(cfg.backup.local_dir)[-1] / "podlm" / "prospects.sqlite"
+    assert sqlite3.connect(copy).execute("SELECT count(*) FROM t").fetchone()[0] == 3
+
+
+def test_a_database_missing_on_the_other_mac_fails_and_leaves_no_copy(tmp_path, monkeypatch):
+    _local_ssh(monkeypatch)
+    cfg = make_cfg(tmp_path, databases=[{"repo": "podlm", "name": "prospects",
+                                         "host": "lm-worker", "path": str(tmp_path / "gone.sqlite")}])
+    row = backup.run(cfg)
+    item = row["items"][0]
+    assert not row["ok"] and not item["ok"] and "no database at" in item["detail"]
+    assert not list(cfg.backup.local_dir.rglob("prospects.sqlite"))
+
+
+def test_a_path_on_another_mac_keeps_its_own_home():
+    assert backup.remote_path(Path("~/.local/share/podlm/p.sqlite")) == '"$HOME"/.local/share/podlm/p.sqlite'
+    assert backup.remote_path(Path("/Volumes/X Y/p.sqlite")) == "'/Volumes/X Y/p.sqlite'"
+
+
+@pytest.mark.parametrize("row, message", [
+    ({"host": "lm worker"}, "ssh host name"),
+    ({"host": "lm-worker", "path": "relative.sqlite"}, "starts with / or ~/"),
+])
+def test_config_checks_a_database_on_another_mac(tmp_path, row, message):
+    with pytest.raises(ConfigError, match=message):
+        make_cfg(tmp_path, databases=[{"repo": "podlm", "name": "prospects",
+                                       "path": "~/p.sqlite", **row}])

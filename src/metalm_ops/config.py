@@ -44,6 +44,9 @@ class Database:
     repo: str
     name: str
     path: Path
+    # An ssh host (a name in ~/.ssh/config) when the database lives on another Mac;
+    # `path` is then that Mac's path, `~` its home, and the copy is pulled over ssh.
+    host: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +130,7 @@ KNOWN = {
         "check_subset": str,
         "then": list,
     },
-    "database": {"repo": str, "name": str, "path": str},
+    "database": {"repo": str, "name": str, "path": str, "host": str},
     "repo": {"name": str, "path": str, "github": str, "ports": list, "agents": list},
 }
 KNOWN["improve"] = {
@@ -177,6 +180,9 @@ def _check(where: str, table: dict, known: dict) -> None:
             raise ConfigError(f"{where}.{key}: must not be negative")
 
 
+HOST_RE = re.compile(r"^[A-Za-z0-9._@-]+$")
+
+
 def _path(text: str) -> Path:
     return Path(text).expanduser()
 
@@ -196,7 +202,13 @@ def _databases(rows: list[dict]) -> list[Database]:
         if (row["repo"], row["name"]) in seen:
             raise ConfigError(f"{where}: {row['repo']}/{row['name']} is listed twice")
         seen.add((row["repo"], row["name"]))
-        databases.append(Database(row["repo"], row["name"], _path(row["path"])))
+        host = row.get("host", "").strip()
+        if host and not HOST_RE.match(host):
+            raise ConfigError(f"{where}: host must be an ssh host name, such as lm-worker")
+        path = Path(row["path"]) if host else _path(row["path"])
+        if host and not (row["path"].startswith("/") or row["path"].startswith("~/")):
+            raise ConfigError(f"{where}: a path on another Mac starts with / or ~/")
+        databases.append(Database(row["repo"], row["name"], path, host))
     return databases
 
 

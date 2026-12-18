@@ -272,6 +272,14 @@ folders, downloadable caches such as a WordNet `wn.db`) is outside `backup run`;
 name it to the owner instead of listing it. Show the owner the rows before
 writing them.
 
+A database the owner keeps on the other Mac (the podlm prospects store on the
+mini: the owner, 2026-12-17, "Keep it on the mini with a nightly backup") is a
+row with `host` set to that Mac's ssh name (`lm-worker` on the iMac) and `path`
+that Mac's path (`~` is its home). `backup run` pulls a verified copy over ssh,
+`doctor` checks the file is there and the login answers, and the copy goes
+off-site with the rest. A Mac that is asleep at 03:30 fails that one row and the
+banner names it.
+
 ## Merging
 
 - Merge only on the owner's word in chat: nearly every metalm PR changes a

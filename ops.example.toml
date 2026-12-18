@@ -21,6 +21,14 @@ repo = "examplelm"
 name = "store"
 path = "/Volumes/Example/examplelm/store.sqlite"
 
+# A database that lives on the other Mac: `host` is its ssh name (~/.ssh/config) and
+# `path` that Mac's path; the backup pulls a verified copy over ssh each night.
+[[database]]
+repo = "otherlm"
+name = "store"
+host = "lm-worker"
+path = "~/.local/share/otherlm/store.sqlite"
+
 [[repo]]
 name = "examplelm"
 path = "~/workspace/repos/examplelm"

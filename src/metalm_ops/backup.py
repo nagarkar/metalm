@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
+import subprocess
 import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -77,7 +79,55 @@ def copy_database(source: Path, dest: Path) -> int:
     return dest.stat().st_size
 
 
+def ssh_command(host: str, script: str) -> list[str]:
+    """The command that runs `script` on `host` with a key login, never a prompt."""
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host, script]
+
+
+def remote_path(path: Path) -> str:
+    """`path` as the other Mac's shell should read it: `~/` becomes its $HOME."""
+    text = str(path)
+    if text.startswith("~/"):
+        return '"$HOME"/' + shlex.quote(text[2:])
+    return shlex.quote(text)
+
+
+def remote_copy_script(path: Path) -> str:
+    """Run on the other Mac: copy the database with sqlite3's online backup into a
+    temporary file there, write that file to stdout, remove it. Not `-readonly`:
+    sqlite3 then opens the backup's target read-only too and the copy fails."""
+    return ('t="$(mktemp)" || exit 1; '
+            f'if [ ! -f {remote_path(path)} ]; then echo "no database at {path}" >&2; rm -f "$t"; exit 3; fi; '
+            f'/usr/bin/sqlite3 {remote_path(path)} ".backup $t" && cat "$t"; '
+            's=$?; rm -f "$t"; exit $s')
+
+
+def copy_remote_database(host: str, path: Path, dest: Path) -> int:
+    """Pull one database from another Mac over ssh, check the copy, return its size.
+
+    Raises OSError or sqlite3.Error; a copy that fails is removed first."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("wb") as out:
+        done = subprocess.run(ssh_command(host, remote_copy_script(path)), stdout=out,
+                              stderr=subprocess.PIPE, timeout=1800, check=False)
+    if done.returncode != 0:
+        dest.unlink(missing_ok=True)
+        why = done.stderr.decode(errors="replace").strip() or f"ssh exit {done.returncode}"
+        raise OSError(f"on {host}: {why}")
+    result = integrity(dest)
+    if result != "ok":
+        dest.unlink(missing_ok=True)
+        raise sqlite3.DatabaseError(f"integrity_check on the copy said: {result}")
+    return dest.stat().st_size
+
+
 def back_up(db: Database, run_dir: Path) -> Item:
+    if db.host:
+        try:
+            size = copy_remote_database(db.host, db.path, run_dir / db.repo / f"{db.name}.sqlite")
+        except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+            return Item(db.repo, db.name, False, f"copy failed: {exc}")
+        return Item(db.repo, db.name, True, f"{size} bytes from {db.host}", size)
     volume = unmounted_volume(db.path)
     if volume:
         return Item(db.repo, db.name, False, f"volume {volume} is not mounted")

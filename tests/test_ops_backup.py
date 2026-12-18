@@ -217,13 +217,18 @@ def test_a_database_on_another_mac_is_pulled_and_verified(tmp_path, monkeypatch)
     calls = []
     _local_ssh(monkeypatch, calls)
     source = make_db(tmp_path / "there" / "prospects.sqlite", rows=3)
+    writer = sqlite3.connect(source)  # the real store runs in WAL mode, often with a writer open
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("INSERT INTO t (v) VALUES ('in the WAL')")
+    writer.commit()
+    monkeypatch.chdir(tmp_path)
     cfg = make_cfg(tmp_path, databases=[{"repo": "podlm", "name": "prospects",
                                          "host": "lm-worker", "path": str(source)}])
     row = backup.run(cfg)
     assert row["ok"] and calls == ["lm-worker"]
     assert "from lm-worker" in row["items"][0]["detail"]
     copy = backup.run_dirs(cfg.backup.local_dir)[-1] / "podlm" / "prospects.sqlite"
-    assert sqlite3.connect(copy).execute("SELECT count(*) FROM t").fetchone()[0] == 3
+    assert sqlite3.connect(copy).execute("SELECT count(*) FROM t").fetchone()[0] == 4  # the row still in the WAL is in the copy
 
 
 def test_a_database_missing_on_the_other_mac_fails_and_leaves_no_copy(tmp_path, monkeypatch):

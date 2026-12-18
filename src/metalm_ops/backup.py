@@ -94,10 +94,11 @@ def remote_path(path: Path) -> str:
 
 def remote_copy_script(path: Path) -> str:
     """Run on the other Mac: copy the database with sqlite3's online backup into a
-    temporary file there, write that file to stdout, remove it."""
+    temporary file there, write that file to stdout, remove it. Not `-readonly`:
+    sqlite3 then opens the backup's target read-only too and the copy fails."""
     return ('t="$(mktemp)" || exit 1; '
             f'if [ ! -f {remote_path(path)} ]; then echo "no database at {path}" >&2; rm -f "$t"; exit 3; fi; '
-            f'/usr/bin/sqlite3 -readonly {remote_path(path)} ".backup \'$t\'" && cat "$t"; '
+            f'/usr/bin/sqlite3 {remote_path(path)} ".backup $t" && cat "$t"; '
             's=$?; rm -f "$t"; exit $s')
 
 

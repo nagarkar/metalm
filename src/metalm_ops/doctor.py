@@ -51,14 +51,14 @@ def remote_database(db) -> Finding:
     from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
 
     try:
-        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
-                              capture_output=True, timeout=30, check=False)
-        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
-                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"), capture_output=True, timeout=30, check=False)
+        ok, detail = (
+            done.returncode == 0,
+            (f"present on {db.host}" if done.returncode == 0 else f"missing on {db.host}, or {db.host} does not answer: {db.path}"),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, detail = False, f"{db.host} does not answer: {exc}"
-    return Finding(f"database {db.repo}/{db.name}", ok, detail,
-                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+    return Finding(f"database {db.repo}/{db.name}", ok, detail, f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
 
 
 def check(cfg: Config) -> list[Finding]:
@@ -180,6 +180,19 @@ def _improve_prompts_check() -> Finding:
     return prompt_finding
 
 
+def _improve_schedule_check(configuration: Config, slots: tuple[str, ...]) -> Finding:
+    """Compare installed improvement times with configured slots."""
+    installed = schedule.installed_path(configuration, "improve")
+    expected = [{"Hour": int(slot[:2]), "Minute": int(slot[3:])} for slot in slots]
+    try:
+        intervals = plistlib.loads(installed.read_bytes()).get("StartCalendarInterval")
+        matches = intervals == expected
+        detail = ", ".join(slots) if matches else "installed times differ from improve.slots"
+    except (OSError, ValueError, plistlib.InvalidFileException) as error:
+        matches, detail = False, str(error)
+    return Finding("improve plist matches slots", matches, detail, schedule.install_command(configuration, "improve"))
+
+
 def improve_checks(configuration: Config) -> list[Finding]:
     """Check the opt-in auto-improve dependencies without running either agent."""
     from metalm_ops.improve import agents, brake
@@ -252,15 +265,7 @@ def improve_checks(configuration: Config) -> list[Finding]:
                 "improve metalm labels", not missing, "all six labels present" if not missing else "missing: " + ", ".join(missing), "metalm-ops improve labels"
             )
         )
-    installed = schedule.installed_path(configuration, "improve")
-    expected = [{"Hour": int(slot[:2]), "Minute": int(slot[3:])} for slot in settings.slots]
-    try:
-        intervals = plistlib.loads(installed.read_bytes()).get("StartCalendarInterval")
-        matches = intervals == expected
-        detail = ", ".join(settings.slots) if matches else "installed times differ from improve.slots"
-    except (OSError, ValueError, plistlib.InvalidFileException) as error:
-        matches, detail = False, str(error)
-    findings.append(Finding("improve plist matches slots", matches, detail, schedule.install_command(configuration, "improve")))
+    findings.append(_improve_schedule_check(configuration, settings.slots))
     try:
         brake.read(configuration, fetch=False)
         findings.append(Finding("improve braked.toml", True, "origin/main brake entries parse"))

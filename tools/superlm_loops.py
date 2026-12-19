@@ -152,8 +152,9 @@ def add_here(args: dict[str, Any]) -> str:
                 return f"added: {args['repo']} {args['key']}"
             if row["closed"]:
                 return f"unchanged: {args['repo']} {args['key']} was closed {row['closed']}; a new event takes a new key"
+            fields.pop("ping")  # --ping pings only when the item is first added: an update stays silent
             db.execute(
-                "UPDATE loops SET kind = ?, title = ?, do = ?, link = ?, session = ?, ping = ?, updated = ?" " WHERE repo = ? AND key = ?",
+                "UPDATE loops SET kind = ?, title = ?, do = ?, link = ?, session = ?, updated = ? WHERE repo = ? AND key = ?",
                 (*fields.values(), stamp, args["repo"], args["key"]),
             )
             return f"updated: {args['repo']} {args['key']}"

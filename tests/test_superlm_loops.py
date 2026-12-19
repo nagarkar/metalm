@@ -77,7 +77,13 @@ def test_add_update_close(mini: Mac) -> None:
     assert mini.run(*ADD, "--link", "http://studio/p/42", "--ping").stdout.startswith("added:")
     assert mini.run(*ADD[:-1], "Guest replied twice", "--do", "Answer them").stdout.startswith("updated:")
     [item] = mini.items()
-    assert (item["title"], item["do"], item["link"], item["ping"], item["closed"]) == ("Guest replied twice", "Answer them", "", False, None)
+    assert (item["title"], item["do"], item["link"], item["ping"], item["closed"]) == (
+        "Guest replied twice",
+        "Answer them",
+        "",
+        True,
+        None,
+    )  # the first add asked for the ping
     assert "Guest replied twice" in mini.run("list").stdout
 
     closed = mini.run("close", "--repo", "podlm", "--key", "prospect-42-reply-m1", "--reason", "drop", "--by", "owner")

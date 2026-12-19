@@ -18,6 +18,14 @@ Scope: the layout and navigation of every served page. Serving, restarting and b
 - **The main action is the most visible thing on the page;** status numbers come second.
 - The desktop and 375 px check (`operations.md#browser-checks`) asks two readability questions beyond "it renders": can each number be read with its label at a glance, and is the next thing the owner would do the most visible thing?
 
+## Text the owner approves
+Applies to every page that shows the owner text to approve: a served page and a Claude artifact alike.
+- **Editable in place.** Each piece of text waiting for approval sits in its own box the owner can edit, with its own approve tick. Never a read-only block with a separate place for comments.
+- **Undo and Redo on every box.** Each box keeps its earlier versions and has an Undo button and a Redo button of its own, beside a button that puts the first draft back. Undo steps back one change at a time; it never jumps straight to the first draft.
+- **The versions are saved with the text,** in the same place and at the same moment, so Undo still works after a reload, on another device, and after the page itself is updated. A box that saves as the owner types saves a version at each pause.
+- **The drafter can read it back:** the saved record holds the first draft, the current text and the tick, so an edit shows as a difference.
+- **Why:** the owner deleted text in a box by accident on an approval page that saved every keystroke and kept one version. The only way back was the first draft, and the edits were lost. In the owner's words: "I lost the work because there is no undo button for each change."
+
 ## Brand
 - **Every app wears the SuperLM family mark.** Each repo with a served page or app window has its own icon in the SuperLM style (`brand/` in metalm): the rounded gradient tile, one bold white letter, the green spark top right. The app's own letter and gradient tell it apart; the shape, letter weight and spark never change.
 - **Made by metalm, copied into the repo.** A new app gets a row in `APPS` in `tools/notifier/make_brand.py` (a hue apart from the other apps and from the green spark), then `python3 tools/notifier/make_brand.py --app <repo> brand/<repo>/`. The repo copies that folder (favicon, touch and PWA icons, logo, light and dark wordmarks) into its served assets; never hand-draw or restyle it there.

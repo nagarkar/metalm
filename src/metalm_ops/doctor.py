@@ -29,6 +29,20 @@ class Finding:
     required: bool = True
 
 
+def notifier_findings(notifier: Path, run=None) -> list[Finding]:
+    """superlm-notify installed, and macOS letting SuperLM show banners (asked with
+    `superlm-notify --status`, which posts nothing). Without the second, every
+    alert reaches only a log."""
+    run = run or status._run
+    found = [Finding("superlm-notify", notifier.exists(), str(notifier), "run metalm's ./install.sh")]
+    if notifier.exists():
+        code, out = run([str(notifier), "--status"])
+        lines = out.strip().splitlines()
+        answer = lines[0].removeprefix("SuperLM notifications: ") if lines else "no answer"
+        found.append(Finding("SuperLM notifications allowed", code == 0, answer, "turn them on: System Settings → Notifications → SuperLM"))
+    return found
+
+
 def wake_times(pmset_sched: str) -> list[tuple[int, int]]:
     """Repeating wake times (hour, minute, 24 h) from `pmset -g sched` output."""
     times = []
@@ -51,14 +65,14 @@ def remote_database(db) -> Finding:
     from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
 
     try:
-        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
-                              capture_output=True, timeout=30, check=False)
-        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
-                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"), capture_output=True, timeout=30, check=False)
+        ok, detail = (
+            done.returncode == 0,
+            (f"present on {db.host}" if done.returncode == 0 else f"missing on {db.host}, or {db.host} does not answer: {db.path}"),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, detail = False, f"{db.host} does not answer: {exc}"
-    return Finding(f"database {db.repo}/{db.name}", ok, detail,
-                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+    return Finding(f"database {db.repo}/{db.name}", ok, detail, f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
 
 
 def check(cfg: Config) -> list[Finding]:
@@ -85,8 +99,7 @@ def check(cfg: Config) -> list[Finding]:
                 f'security add-generic-password -a "$USER" -s {service} -w',
             )
         )
-    notifier = NOTIFIER.expanduser()
-    out.append(Finding("superlm-notify", notifier.exists(), str(notifier), "run metalm's ./install.sh"))
+    out.extend(notifier_findings(NOTIFIER.expanduser()))
     for job in schedule.JOBS:
         row = status.agent(schedule.label(cfg, job))
         out.append(

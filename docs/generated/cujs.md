@@ -35,3 +35,9 @@ Each journey is proven by the test named beside it.
 ## `tests/test_ops_improve.py`
 
 - The nightly job calls the improve.run API, proposes one change through Codex, and merges only after both Claude reviewers approve and gates and CI pass (`tests/test_ops_improve.py::test_two_approvals_and_green_ci_merge_with_provenance`)
+
+## `tests/test_superlm_loops.py`
+
+- A job adds an open loop, updates it, and closes it; `list` shows it open, then not, and `--all` shows how it closed. (`tests/test_superlm_loops.py::test_add_update_close`)
+- The mini is asleep: an iMac write goes to the outbox without failing, doctor says so, and the next call sends it. (`tests/test_superlm_loops.py::test_outbox_when_the_mini_cannot_be_reached`)
+- A session on the iMac adds an open loop; it is on the mini's list, and the iMac lists and closes it over ssh. (`tests/test_superlm_loops.py::test_the_imac_writes_and_reads_the_minis_store`)

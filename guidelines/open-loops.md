@@ -1,8 +1,6 @@
 # Open loops
 Scope: anything the owner started and left halfway, or that waits on the owner, in any *lm repo or Claude session; and how it reaches the owner's phone. Mac banners for job failures and long verbs: scheduling.md.
 
-Not built yet: the store, `superlm-loops` and the Slack bot are metalm issues #184 (store and CLI), #185 (Slack bot), #186 (8:00 digest). Until `command -v superlm-loops` finds it, a session skips the start check below and names its unfinished steps in its wrap-up recap, writing nothing.
-
 ## What an open loop is
 - One item waiting on the owner. Two kinds:
   - `session`: a Claude session's step left undone when it wrapped up.
@@ -13,12 +11,12 @@ Not built yet: the store, `superlm-loops` and the Slack bot are metalm issues #1
 
 ## The store
 - One SQLite file on the mini, `~/.local/state/superlm/loops.db`, owned by `superlm-loops` (metalm `bin/`, linked into `~/.local/bin` by `install.sh`). launchd jobs call it by full path, `$HOME/.local/bin/superlm-loops` (their PATH lacks `~/.local/bin`).
-- On the iMac the same command runs itself on the mini over ssh. The host alias is a per-Mac setting outside git (operations.md#two-macs). When the mini cannot be reached, the item goes to a local outbox (`~/.local/state/superlm/loops-outbox.jsonl`) and is sent by the next call; `superlm-loops doctor` reports a non-empty outbox.
+- On the iMac the same command runs itself on the mini over ssh, to the host alias in `store_host` of `~/.config/superlm/loops.ini` (per Mac, outside git, not carried by `lm-sync`; no file means this Mac holds the store). When the mini cannot be reached, the item goes to a local outbox (`~/.local/state/superlm/loops-outbox.jsonl`) and is sent by the next call; `superlm-loops doctor` reports a non-empty outbox.
 
 ## Adding and closing
 - CLI only; no repo imports metalm code.
   - `superlm-loops add --repo R --key K --kind session|waiting --title T [--do D] [--link URL] [--session ID] [--ping]`
-  - `superlm-loops close --repo R --key K [--reason done|drop|cleared]`
+  - `superlm-loops close --repo R --key K [--reason done|drop|cleared] [--by writer|owner]`
   - `superlm-loops list [--repo R] [--all] [--json]`, `superlm-loops doctor`
 - The writer chooses the key, and the key names the event, not a state (`prospect-42-reply-<message id>`, not `prospect-42-waiting`). Adding an open key updates it silently (`--ping` pings only when the item is first added); adding a closed key changes nothing, so an item the owner closed never reopens. A new event gets a new key.
 - The writer closes its item when the condition clears (podlm closes "draft ready" when the draft is sent). The owner closes any item from Slack (Done / Drop) or the CLI.

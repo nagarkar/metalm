@@ -51,14 +51,14 @@ def remote_database(db) -> Finding:
     from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
 
     try:
-        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
-                              capture_output=True, timeout=30, check=False)
-        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
-                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"), capture_output=True, timeout=30, check=False)
+        ok, detail = (
+            done.returncode == 0,
+            (f"present on {db.host}" if done.returncode == 0 else f"missing on {db.host}, or {db.host} does not answer: {db.path}"),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, detail = False, f"{db.host} does not answer: {exc}"
-    return Finding(f"database {db.repo}/{db.name}", ok, detail,
-                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+    return Finding(f"database {db.repo}/{db.name}", ok, detail, f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
 
 
 def check(cfg: Config) -> list[Finding]:
@@ -180,10 +180,22 @@ def _improve_prompts_check() -> Finding:
     return prompt_finding
 
 
+def _missing_improve_labels(github: str) -> list[str]:
+    """Return required labels absent from GitHub, treating failed lookups as empty."""
+    from metalm_ops.improve.run import LABELS
+
+    code, output = status._run([status.gh(), "label", "list", "--repo", github, "--limit", "1000", "--json", "name"])
+    try:
+        present = {row["name"] for row in json.loads(output)} if code == 0 else set()
+    except (json.JSONDecodeError, TypeError, KeyError):
+        present = set()
+    return [name for name, _, _ in LABELS if name not in present]
+
+
 def improve_checks(configuration: Config) -> list[Finding]:
     """Check the opt-in auto-improve dependencies without running either agent."""
     from metalm_ops.improve import agents, brake
-    from metalm_ops.improve.run import LABELS, ImproveError
+    from metalm_ops.improve.run import ImproveError
 
     settings = configuration.improve
     if settings is None:
@@ -226,12 +238,7 @@ def improve_checks(configuration: Config) -> list[Finding]:
             continue
         for name, path in (("path", repository.path), ("venv", repository.path / ".venv")):
             findings.append(Finding(f"improve {selected.name} {name}", path.is_dir(), str(path), f"set up {repository.path} and its .venv"))
-        code, output = status._run([status.gh(), "label", "list", "--repo", repository.github, "--limit", "1000", "--json", "name"])
-        try:
-            present = {row["name"] for row in json.loads(output)} if code == 0 else set()
-        except (json.JSONDecodeError, TypeError, KeyError):
-            present = set()
-        missing = [name for name, _, _ in LABELS if name not in present]
+        missing = _missing_improve_labels(repository.github)
         findings.append(
             Finding(
                 f"improve {selected.name} labels",
@@ -241,12 +248,7 @@ def improve_checks(configuration: Config) -> list[Finding]:
             )
         )
     if not any(repository.github == "nagarkar/metalm" and repository.name in {row.name for row in settings.repos} for repository in configuration.repos):
-        code, output = status._run([status.gh(), "label", "list", "--repo", "nagarkar/metalm", "--limit", "1000", "--json", "name"])
-        try:
-            present = {row["name"] for row in json.loads(output)} if code == 0 else set()
-        except (json.JSONDecodeError, TypeError, KeyError):
-            present = set()
-        missing = [name for name, _, _ in LABELS if name not in present]
+        missing = _missing_improve_labels("nagarkar/metalm")
         findings.append(
             Finding(
                 "improve metalm labels", not missing, "all six labels present" if not missing else "missing: " + ", ".join(missing), "metalm-ops improve labels"

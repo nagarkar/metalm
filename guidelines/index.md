@@ -21,7 +21,7 @@ Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill de
 | touch a served page, server, launch agent, Tailscale; work on more than one Mac | `operations.md`; Macs: `operations.md#two-macs` |
 | check, diagnose or screenshot a served page (including "the owner cannot see it") | `operations.md#browser-checks` and `operations.md#served-apps` |
 | design or change a page's layout or navigation, hand over a UI feature, give an app its icon or favicon, or make a page or artifact with text for the owner to approve | `ui.md` |
-| create or change a scheduled job (launchd, local scheduled task, cloud routine) or unattended work; remind the owner of something waiting on them | `scheduling.md`: go down the checklist for its type; reminders: `open-loops.md` |
+| create or change a scheduled job (launchd, local scheduled task, cloud routine) or unattended work; remind the owner of something waiting on them | scheduled job: `scheduling.md`, the checklist for its type; reminder: `open-loops.md` |
 | write an install script | `install-scripts.md` |
 
 ## Repo layout

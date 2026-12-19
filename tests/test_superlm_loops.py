@@ -160,3 +160,62 @@ def test_a_broken_store_queues_on_the_mini_too(mini: Mac) -> None:
 def test_bad_arguments_are_the_callers_mistake(mini: Mac) -> None:
     done = mini.run("add", "--repo", "podlm", "--key", "k", "--kind", "later", "--title", "T")
     assert done.returncode == 2 and "invalid choice" in done.stderr
+
+
+def run_together(mac: Mac, calls: list[tuple[str, ...]]) -> list[subprocess.CompletedProcess[str]]:
+    env = {"HOME": str(mac.home), "PATH": mac.path}
+    started = [subprocess.Popen([str(ROOT / "bin/superlm-loops"), *call], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) for call in calls]
+    return [subprocess.CompletedProcess(p.args, p.wait(), *p.communicate()) for p in started]
+
+
+def test_first_adds_of_one_key_at_once_make_one_item_and_queue_nothing(mini: Mac) -> None:
+    done = run_together(mini, [ADD] * 8)
+    assert all(d.returncode == 0 for d in done)
+    assert sorted(d.stdout.split(":")[0] for d in done) == ["added"] + ["updated"] * 7
+    assert len(mini.items()) == 1 and not mini.outbox.exists()
+
+
+def test_writes_queued_at_once_while_the_mini_is_down_all_arrive(imac: Mac, mini: Mac, tmp_path: Path) -> None:
+    (tmp_path / "fakebin/down").touch()
+    calls = [("add", "--repo", "podlm", "--key", f"k{n}", "--kind", "waiting", "--title", f"T{n}") for n in range(8)]
+    assert all(d.returncode == 0 for d in run_together(imac, calls))
+    assert len(imac.outbox.read_text().splitlines()) == 8
+    (tmp_path / "fakebin/down").unlink()
+    assert imac.run("doctor").returncode == 0
+    assert sorted(item["key"] for item in mini.items()) == [f"k{n}" for n in range(8)]
+
+
+def test_an_unreadable_outbox_line_is_set_aside_and_holds_up_nothing(mini: Mac) -> None:
+    mini.outbox.parent.mkdir(parents=True)
+    queued = json.dumps({"argv": list(ADD), "queued": "2026-12-19T00:00:00Z", "reason": "test"})
+    mini.outbox.write_text('{"argv": ["add", "--re\n' + queued + "\n")
+    doctor = mini.run("doctor")
+    assert doctor.returncode == 0 and "set aside" in doctor.stdout
+    assert [item["key"] for item in mini.items()] == ["prospect-42-reply-m1"]
+    assert (mini.home / ".local/state/superlm/loops-outbox.unreadable").read_text() == '{"argv": ["add", "--re\n'
+
+
+def test_unreadable_settings_queue_writes_instead_of_using_this_macs_store(imac: Mac, mini: Mac) -> None:
+    (imac.home / ".config/superlm/loops.ini").write_text("[loops\nstore_host = lm-other-mac\n")
+    done = imac.run(*ADD)
+    assert done.returncode == 0 and done.stdout.startswith("queued:") and "unreadable" in done.stderr
+    assert not (imac.home / ".local/state/superlm/loops.db").exists()
+    doctor = imac.run("doctor")
+    assert doctor.returncode == 1 and "unreadable" in doctor.stdout
+    (imac.home / ".config/superlm/loops.ini").write_text("[loops]\nstore_host = lm-other-mac\n")
+    assert imac.run("doctor").returncode == 0
+    assert [item["key"] for item in mini.items()] == ["prospect-42-reply-m1"]
+
+
+def test_non_ascii_titles_cross_ssh_under_any_locale(imac: Mac, mini: Mac) -> None:
+    title = "Guest replied — Ångström 🎙"
+    assert imac.run(*ADD[:-1], title).returncode == 0  # the stand-in ssh passes no LANG, as launchd and sshd often do
+    assert title in imac.run("list").stdout
+    assert [item["title"] for item in imac.items()] == [title]
+
+
+def test_a_percent_in_the_settings_is_an_ordinary_character(imac: Mac, mini: Mac) -> None:
+    (imac.home / ".config/superlm/loops.ini").write_text("[loops]\nstore_host = lm-%other\n")
+    done = imac.run(*ADD)
+    assert done.returncode == 0 and done.stdout.startswith("added:") and "Traceback" not in done.stderr
+    assert "lm-%other" in json.loads(imac.run("doctor", "--json").stdout)["store_host"]

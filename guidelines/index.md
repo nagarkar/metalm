@@ -21,7 +21,7 @@ Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill de
 | touch a served page, server, launch agent, Tailscale; work on more than one Mac | `operations.md`; Macs: `operations.md#two-macs` |
 | check, diagnose or screenshot a served page (including "the owner cannot see it") | `operations.md#browser-checks` and `operations.md#served-apps` |
 | design or change a page's layout or navigation, hand over a UI feature, give an app its icon or favicon, or make a page or artifact with text for the owner to approve | `ui.md` |
-| create or change a scheduled job (launchd, local scheduled task, cloud routine) or unattended work | `scheduling.md`: go down the checklist for its type |
+| create or change a scheduled job (launchd, local scheduled task, cloud routine) or unattended work; remind the owner of something waiting on them | `scheduling.md`: go down the checklist for its type; reminders: `open-loops.md` |
 | write an install script | `install-scripts.md` |
 
 ## Repo layout
@@ -35,9 +35,9 @@ Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill de
 
 ## Session
 
-- Start: read `docs/generated/index.md` and the area's package docstring, and run the repo's `doctor`/status verb, then the auto-improve check (`auto-improve.md#session-start-check`); do not redo design or scaffolding. One session per working directory.
+- Start: read `docs/generated/index.md` and the area's package docstring, and run the repo's `doctor`/status verb, then the auto-improve check (`auto-improve.md#session-start-check`) and the repo's open loops (`open-loops.md#sessions`); do not redo design or scaffolding. One session per working directory.
 - Token order: fewest turns > fewest output tokens > least uncached input > cached input. Terse replies; `Edit`, not full rewrites; never echo files; subagents for wide searches.
-- End: run `/harvest-tools`; also whenever the same ad-hoc script runs a second time.
+- End: steps not done become open loops (`open-loops.md#sessions`); run `/harvest-tools`; also whenever the same ad-hoc script runs a second time.
 
 ## Git and work items
 

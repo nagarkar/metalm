@@ -207,6 +207,28 @@ def test_unreadable_settings_queue_writes_instead_of_using_this_macs_store(imac:
     assert [item["key"] for item in mini.items()] == ["prospect-42-reply-m1"]
 
 
+def test_settings_directory_queues_until_repaired(imac: Mac, mini: Mac) -> None:
+    settings = imac.home / ".config/superlm/loops.ini"
+    settings.unlink()
+    settings.mkdir()
+    done = imac.run(*ADD)
+    assert done.returncode == 0 and done.stdout.startswith("queued:")
+    assert "unreadable" in done.stderr
+    assert not (imac.home / ".local/state/superlm/loops.db").exists()
+    assert len(imac.outbox.read_text().splitlines()) == 1
+    doctor = imac.run("doctor", "--json")
+    assert doctor.returncode == 1
+    report = json.loads(doctor.stdout)
+    assert not report["reachable"] and report["queued"] == 1
+    assert imac.run("list").returncode == 1
+    settings.rmdir()
+    settings.write_text("[loops]\nstore_host = lm-other-mac\n")
+    assert imac.run("doctor").returncode == 0
+    assert not imac.outbox.exists()
+    assert [item["key"] for item in mini.items()] == ["prospect-42-reply-m1"]
+    assert not (imac.home / ".local/state/superlm/loops.db").exists()
+
+
 def test_non_ascii_titles_cross_ssh_under_any_locale(imac: Mac, mini: Mac) -> None:
     title = "Guest replied — Ångström 🎙"
     assert imac.run(*ADD[:-1], title).returncode == 0  # the stand-in ssh passes no LANG, as launchd and sshd often do

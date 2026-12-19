@@ -118,8 +118,11 @@ def store_host() -> str:
     path = home() / SETTINGS
     settings = configparser.ConfigParser(interpolation=None)
     try:
-        settings.read(path, encoding="utf-8")
+        with path.open(encoding="utf-8") as file:
+            settings.read_file(file)
         return settings.get("loops", "store_host", fallback="").strip()
+    except FileNotFoundError:
+        return ""
     except (configparser.Error, UnicodeDecodeError, OSError) as problem:
         # Never fall back to this Mac's store: queued writes would land on the wrong list.
         raise SettingsError(f"settings {path} unreadable: {problem}") from problem

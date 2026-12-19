@@ -1,5 +1,4 @@
 # metalm index
-
 Rules ending `(owner)`, and every rule in a section or file that opens with `(owner)`, are the owner's; the rest are agent-drafted and may change.
 Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill defaults. A repo's documented exception (an `(owner)` rule in its code or `docs/design/`) beats these.
 
@@ -21,7 +20,7 @@ Scope: every repo whose `CLAUDE.md` imports this file. These rules beat skill de
 | move code between repos, or decide where a test belongs | `testing.md#where-tests-live` |
 | touch a served page, server, launch agent, Tailscale; work on more than one Mac | `operations.md`; Macs: `operations.md#two-macs` |
 | check, diagnose or screenshot a served page (including "the owner cannot see it") | `operations.md#browser-checks` and `operations.md#served-apps` |
-| design or change a page's layout or navigation, hand over a UI feature, or give an app its icon or favicon | `ui.md` |
+| design or change a page's layout or navigation, hand over a UI feature, give an app its icon or favicon, or make a page or artifact with text for the owner to approve | `ui.md` |
 | create or change a scheduled job (launchd, local scheduled task, cloud routine) or unattended work | `scheduling.md`: go down the checklist for its type |
 | write an install script | `install-scripts.md` |
 

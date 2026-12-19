@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# superlm-loops: the open-loops list, on the mini, from either Mac (tools/superlm_loops.py says how).
+#   superlm-loops add --repo R --key K --kind session|waiting --title T [--do D] [--link URL] [--session ID] [--ping]
+#   superlm-loops close --repo R --key K [--reason done|drop|cleared] [--by writer|owner]
+#   superlm-loops list [--repo R] [--all] [--json]
+#   superlm-loops doctor [--json]
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")" && pwd -P)"
+exec python3 -B "$HERE/../tools/superlm_loops.py" "$@"

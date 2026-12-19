@@ -39,6 +39,15 @@ A change here reaches every repo that imports `guidelines/index.md` on its next
   it at a hidden prompt in their own terminal, never in chat. Run it on the
   owner's word. Old files: `~/.local/state/metalm/env-backups`. Then restart the
   served apps that use the key; `lm-sync` carries it to the other Mac.
+- `superlm-loops add|close|list|doctor` (`guidelines/open-loops.md`): the
+  open-loops list, one SQLite file on the mini
+  (`~/.local/state/superlm/loops.db`). On a Mac whose
+  `~/.config/superlm/loops.ini` names `store_host` (an ssh alias), it runs
+  there over ssh. `add` and `close` exit 0 once their arguments parse; what
+  cannot be written is queued in `~/.local/state/superlm/loops-outbox.jsonl`
+  and sent by the next call. `doctor` exits 1 while the queue holds anything.
+  `install.sh` links it into `~/.local/bin`; code in `tools/superlm_loops.py`,
+  standard library only.
 - `lm-remote-test REPO [COMMIT] [--include-uncommitted] [--worker HOST] [--dry-run] [--json] [--root FOLDER]`:
   runs a repo's full suite on another Mac over SSH
   (`guidelines/operations.md#two-macs`); use it for a long suite, from the Mac

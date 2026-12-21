@@ -10,6 +10,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from metalm_ops import backup
+from metalm_ops import backup, hosts
 from metalm_ops.config import Config, Repo
 
 GREEN, AMBER, RED = "green", "amber", "red"
@@ -115,17 +116,53 @@ def health(port: int) -> Check:
     return Check(f"app :{port} /health", RED, f"port {port}: " + (f"HTTP {code}" if code else "no answer in 3 s"))
 
 
-def agent(label: str) -> Check:
-    code, out = _run(["/bin/launchctl", "list", label])
+def agent(label: str, *, host: str = "", where: str = "") -> Check:
+    """A launch agent on this Mac, or with `host` on the other Mac over a key login (`where` names that Mac)."""
+    name = f"agent {label}" + (f" on {where}" if where else "")
+    if host:
+        code, out = _run(backup.ssh_command(host, f"/bin/launchctl list {shlex.quote(label)}"))
+        if code == 255:
+            return Check(name, AMBER, f"{where or host} does not answer over ssh {host}: {_first_line(out)}")
+    else:
+        code, out = _run(["/bin/launchctl", "list", label])
     if code != 0:
-        return Check(f"agent {label}", RED, "not loaded")
+        return Check(name, RED, "not loaded")
     pid = re.search(r'"PID"\s*=\s*(\d+)', out)
     status = re.search(r'"LastExitStatus"\s*=\s*(-?\d+)', out)
     last = int(status.group(1)) if status else 0
     running = f"running (pid {pid.group(1)})" if pid else "not running"
     if last != 0:
-        return Check(f"agent {label}", AMBER, f"loaded, {running}; last run ended {_signal(last)} (green needs exit 0)")
-    return Check(f"agent {label}", GREEN, f"loaded, {running}")
+        return Check(name, AMBER, f"loaded, {running}; last run ended {_signal(last)} (green needs exit 0)")
+    return Check(name, GREEN, f"loaded, {running}")
+
+
+def placed_agents(repo: str, labels: tuple[str, ...], placed: hosts.Hosts | None) -> list[Check]:
+    """A repo's agents, checked on the Mac hosts.toml makes its primary; an agent also loaded here is amber (one Mac per job)."""
+    if placed is None or placed.runs_here(repo) is not False:
+        return [agent(label) for label in labels]
+    primary = placed.primary(repo)
+    rows = []
+    for label in labels:
+        rows.append(agent(label, host=hosts.OTHER_MAC, where=primary))
+        if agent(label).level != RED:
+            rows.append(
+                Check(f"agent {label} on {placed.this_mac}", AMBER, f"loaded here, but hosts.toml runs {repo} on {primary}: unload it here once it runs there")
+            )
+    return rows
+
+
+def hosts_row() -> tuple[Check, hosts.Hosts | None]:
+    """hosts.toml and mac.toml read cleanly, and this Mac knows its name."""
+    try:
+        placed = hosts.load()
+    except hosts.HostsError as exc:
+        return Check("hosts.toml", RED, str(exc)), None
+    if placed is None:
+        return Check("hosts.toml", GREEN, "none: every repo runs on this Mac (hosts.example.toml shows the shape)"), None
+    if not placed.this_mac:
+        return Check("hosts.toml", AMBER, f"no {hosts.MAC_FILE}: this Mac does not know its name, so every repo runs here"), placed
+    moved = sorted(name for name, p in placed.repos.items() if p.primary != placed.this_mac)
+    return Check("hosts.toml", GREEN, f"this Mac is {placed.this_mac}" + (f"; on another Mac: {', '.join(moved)}" if moved else "")), placed
 
 
 def checkout_row(repo: Repo) -> Check:
@@ -198,7 +235,8 @@ def collect(cfg: Config, *, now: datetime | None = None) -> dict:
     checks_run = [r for r in runs if r.get("kind") == "check"]
     rows_md = conformance(REPOS_MD.read_text()) if REPOS_MD.exists() else {}
 
-    jobs = [agent(cfg.backup_label), agent(cfg.serve_label)]
+    host_check, placed = hosts_row()
+    jobs = [agent(cfg.backup_label), agent(cfg.serve_label), host_check]
     improve_agent = agent(cfg.improve_label) if cfg.improve is not None else None
     if improve_agent:
         jobs.append(improve_agent)
@@ -222,7 +260,7 @@ def collect(cfg: Config, *, now: datetime | None = None) -> dict:
         repo = by_name.get(name)
         if repo:
             rows.extend(health(port) for port in repo.ports)
-            rows.extend(agent(label) for label in repo.agents)
+            rows.extend(placed_agents(name, repo.agents, placed))
             if repo.path.is_dir():
                 rows.extend(git_rows(repo, now))
                 doc = docs_row(repo)

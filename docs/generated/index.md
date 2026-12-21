@@ -62,6 +62,12 @@ Strict loader for `ops.toml`, the one gitignored list of what metalm watches.
 
 `metalm-ops doctor`: every owner-run step no code installs, each with its fix command.
 
+## `metalm_ops.hosts`
+
+`src/metalm_ops/hosts.py`
+
+Which Mac runs each repo's served apps, launch agents and scheduled tasks.
+
 ## `metalm_ops.improve`
 
 `src/metalm_ops/improve/__init__.py`

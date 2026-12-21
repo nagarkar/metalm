@@ -1,0 +1,13 @@
+# Which Mac runs each repo's served apps, launch agents and Claude scheduled tasks (metalm_ops.hosts).
+# Copy to hosts.toml in the main metalm checkout; it stays out of git and lm-sync carries it to the other Mac.
+# Each Mac names itself in mac.toml there, one line: name = "imac"
+macs = ["imac", "mini"]
+
+# Every repo not listed below.
+[default]
+primary = "imac"
+secondary = "mini"
+
+[repo.examplelm]
+primary = "mini"
+secondary = "imac"

@@ -10,3 +10,7 @@ __pycache__/
 .env*
 # The ops list of databases, ports and agents on this Mac (metalm_ops; ops.example.toml shows the shape).
 ops.toml
+# Each Mac's own short name (metalm_ops.hosts); never carried by lm-sync.
+mac.toml
+# Each repo's primary and secondary Mac (metalm_ops.hosts); out of git, carried between the Macs by lm-sync.
+hosts.toml

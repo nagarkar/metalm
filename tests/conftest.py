@@ -66,3 +66,11 @@ def repo(tmp_path: Path) -> Path:
     """,
     )
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_real_hosts_file(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reads this Mac's own hosts.toml or mac.toml (metalm_ops.hosts)."""
+    from metalm_ops import hosts
+
+    monkeypatch.setattr(hosts, "CHECKOUT", tmp_path_factory.mktemp("metalm-checkout"))

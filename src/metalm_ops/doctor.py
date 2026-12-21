@@ -51,14 +51,14 @@ def remote_database(db) -> Finding:
     from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
 
     try:
-        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
-                              capture_output=True, timeout=30, check=False)
-        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
-                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"), capture_output=True, timeout=30, check=False)
+        ok, detail = (
+            done.returncode == 0,
+            (f"present on {db.host}" if done.returncode == 0 else f"missing on {db.host}, or {db.host} does not answer: {db.path}"),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, detail = False, f"{db.host} does not answer: {exc}"
-    return Finding(f"database {db.repo}/{db.name}", ok, detail,
-                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+    return Finding(f"database {db.repo}/{db.name}", ok, detail, f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
 
 
 def check(cfg: Config) -> list[Finding]:
@@ -85,6 +85,7 @@ def check(cfg: Config) -> list[Finding]:
                 f'security add-generic-password -a "$USER" -s {service} -w',
             )
         )
+    out.extend(host_checks(cfg))
     notifier = NOTIFIER.expanduser()
     out.append(Finding("superlm-notify", notifier.exists(), str(notifier), "run metalm's ./install.sh"))
     for job in schedule.JOBS:
@@ -125,6 +126,38 @@ def check(cfg: Config) -> list[Finding]:
         Finding("dashboard /health", served.level == status.GREEN, served.detail, f"launchctl kickstart -k gui/$(id -u)/{cfg.serve_label}", required=False)
     )
     out.extend(improve_checks(cfg))
+    return out
+
+
+def host_checks(cfg: Config) -> list[Finding]:
+    """hosts.toml and mac.toml read cleanly, and every repo agent runs on its primary Mac only (metalm_ops.hosts).
+
+    Not required: an agent still waiting to move must not wake the owner with a nightly alert; the dashboard shows it.
+    """
+    from metalm_ops import hosts  # pylint: disable=import-outside-toplevel
+
+    row, placed = status.hosts_row()
+    mac_file = hosts.CHECKOUT / hosts.MAC_FILE
+    out = [
+        Finding(
+            "hosts.toml",
+            row.level == status.GREEN,
+            row.detail,
+            f"echo 'name = \"<this Mac's short name>\"' > {mac_file}; copy hosts.example.toml to {hosts.CHECKOUT}/{hosts.HOSTS_FILE}",
+            required=False,
+        )
+    ]
+    for repo in cfg.repos:
+        for check in status.placed_agents(repo.name, repo.agents, placed) if placed and placed.runs_here(repo.name) is False else []:
+            out.append(
+                Finding(
+                    check.check,
+                    check.level == status.GREEN,
+                    check.detail,
+                    f"on {placed.primary(repo.name)}: install its plist and launchctl bootstrap it; here: launchctl bootout it",
+                    required=False,
+                )
+            )
     return out
 
 

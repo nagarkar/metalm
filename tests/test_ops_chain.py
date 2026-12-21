@@ -1,5 +1,7 @@
 """The jobs after the backup: one at a time, in order, whatever happens to one of them."""
 
+from types import SimpleNamespace
+
 import pytest
 from ops_fixtures import make_cfg
 
@@ -119,6 +121,32 @@ def test_doctor_names_a_follower_that_is_missing_or_still_has_an_hour(tmp_path, 
     found = {f.name: f for f in doctor.check(make_cfg(tmp_path, then=["a", "gone"])) if f.name.startswith("after the backup")}
     assert not found["after the backup: gone"].ok and found["after the backup: a"].ok
     assert not found["after the backup: a has no hour"].ok
+
+
+def test_doctor_follower_findings_preserve_order_and_repairs(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = make_cfg(tmp_path, databases=[], then=["a", "gone", "b"])
+    agents = tmp_path / "Library" / "LaunchAgents"
+    queried, scheduled = [], []
+
+    def agent(label):
+        queried.append(label)
+        return SimpleNamespace(level=status.RED if label == "gone" else status.GREEN, detail=f"{label} state")
+
+    def has_own_time(path):
+        scheduled.append(path)
+        return path.name == "a.plist"
+
+    monkeypatch.setattr(status, "agent", agent)
+    monkeypatch.setattr(doctor.schedule, "has_own_time", has_own_time)
+    assert doctor._backup_follower_checks(cfg) == [
+        doctor.Finding("after the backup: a", True, "a state", f"install its plist, then launchctl bootstrap gui/$(id -u) {agents / 'a.plist'}"),
+        doctor.Finding("after the backup: a has no hour", False, "it would run twice a day", f"remove its schedule from {agents / 'a.plist'} and reload it"),
+        doctor.Finding("after the backup: gone", False, "gone state", f"install its plist, then launchctl bootstrap gui/$(id -u) {agents / 'gone.plist'}"),
+        doctor.Finding("after the backup: b", True, "b state", f"install its plist, then launchctl bootstrap gui/$(id -u) {agents / 'b.plist'}"),
+    ]
+    assert queried == ["a", "gone", "b"]
+    assert scheduled == [agents / "a.plist", agents / "b.plist"]
 
 
 @pytest.mark.parametrize("bad", [["a", "a"], ["a b"], [3]])

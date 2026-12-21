@@ -51,14 +51,30 @@ def remote_database(db) -> Finding:
     from metalm_ops.backup import remote_path, ssh_command  # pylint: disable=import-outside-toplevel
 
     try:
-        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"),
-                              capture_output=True, timeout=30, check=False)
-        ok, detail = done.returncode == 0, (f"present on {db.host}" if done.returncode == 0 else
-                                            f"missing on {db.host}, or {db.host} does not answer: {db.path}")
+        done = subprocess.run(ssh_command(db.host, f"test -f {remote_path(db.path)}"), capture_output=True, timeout=30, check=False)
+        ok, detail = (
+            done.returncode == 0,
+            (f"present on {db.host}" if done.returncode == 0 else f"missing on {db.host}, or {db.host} does not answer: {db.path}"),
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, detail = False, f"{db.host} does not answer: {exc}"
-    return Finding(f"database {db.repo}/{db.name}", ok, detail,
-                   f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+    return Finding(f"database {db.repo}/{db.name}", ok, detail, f"wake {db.host}, check `ssh {db.host}` logs in with a key, or fix the path in ops.toml")
+
+
+def _backup_follower_checks(cfg: Config) -> list[Finding]:
+    """Check that jobs following the backup are loaded and have no separate schedule."""
+    out = []
+    for follower in cfg.backup.then:
+        plist = Path("~/Library/LaunchAgents").expanduser() / f"{follower}.plist"
+        row = status.agent(follower)
+        out.append(
+            Finding(f"after the backup: {follower}", row.level != status.RED, row.detail, f"install its plist, then launchctl bootstrap gui/$(id -u) {plist}")
+        )
+        if row.level != status.RED and schedule.has_own_time(plist):
+            out.append(
+                Finding(f"after the backup: {follower} has no hour", False, "it would run twice a day", f"remove its schedule from {plist} and reload it")
+            )
+    return out
 
 
 def check(cfg: Config) -> list[Finding]:
@@ -110,16 +126,7 @@ def check(cfg: Config) -> list[Finding]:
                 f"sudo pmset repeat wakeorpoweron MTWRFSU {h:02d}:{m:02d}:00",
             )
         )
-    for follower in cfg.backup.then:
-        plist = Path("~/Library/LaunchAgents").expanduser() / f"{follower}.plist"
-        row = status.agent(follower)
-        out.append(
-            Finding(f"after the backup: {follower}", row.level != status.RED, row.detail, f"install its plist, then launchctl bootstrap gui/$(id -u) {plist}")
-        )
-        if row.level != status.RED and schedule.has_own_time(plist):
-            out.append(
-                Finding(f"after the backup: {follower} has no hour", False, "it would run twice a day", f"remove its schedule from {plist} and reload it")
-            )
+    out.extend(_backup_follower_checks(cfg))
     served = status.health(cfg.port)
     out.append(
         Finding("dashboard /health", served.level == status.GREEN, served.detail, f"launchctl kickstart -k gui/$(id -u)/{cfg.serve_label}", required=False)

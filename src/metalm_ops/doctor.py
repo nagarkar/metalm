@@ -86,6 +86,7 @@ def check(cfg: Config) -> list[Finding]:
             )
         )
     out.extend(host_checks(cfg))
+    out.append(metalm_checkout_check())
     notifier = NOTIFIER.expanduser()
     out.append(Finding("superlm-notify", notifier.exists(), str(notifier), "run metalm's ./install.sh"))
     for job in schedule.JOBS:
@@ -159,6 +160,27 @@ def host_checks(cfg: Config) -> list[Finding]:
                 )
             )
     return out
+
+
+METALM_CHECKOUT = Path("~/.claude/metalm")  # links to the main checkout every launch agent and session reads
+
+
+def metalm_checkout_check() -> Finding:
+    """Required: metalm's main checkout is on `main`, so the nightly run alerts the first night it is not.
+
+    Why: on 2026-12-18 a session left it on a PR branch, and the backup, auto-improve and dashboard ran that branch's
+    code for three days; the dashboard's red row alone did not reach the owner. Owner, 2026-12-21: "Metalm should be on
+    main." (owner)
+    """
+    from metalm_ops.config import Repo  # pylint: disable=import-outside-toplevel
+
+    row = status.checkout_row(Repo("metalm", METALM_CHECKOUT.expanduser()))
+    return Finding(
+        "metalm checkout on main",
+        row.level == status.GREEN,
+        row.detail,
+        f"cd {METALM_CHECKOUT} && git switch main && git pull --ff-only (push the branch first)",
+    )
 
 
 def failed(findings: list[Finding]) -> bool:

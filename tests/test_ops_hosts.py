@@ -42,6 +42,20 @@ def test_no_hosts_file_means_nothing_is_placed() -> None:
     assert hosts.load() is None
 
 
+@pytest.mark.parametrize("filename", [hosts.HOSTS_FILE, hosts.MAC_FILE])
+def test_configuration_directory_is_reported_as_a_red_check(filename: str) -> None:
+    path = checkout("imac") / filename
+    path.unlink()
+    path.mkdir()
+
+    row, placed = status.hosts_row()
+
+    assert row.check == "hosts.toml"
+    assert row.level == status.RED
+    assert str(path) in row.detail
+    assert placed is None
+
+
 @pytest.mark.parametrize(
     "text, message",
     [

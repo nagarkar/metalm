@@ -101,7 +101,7 @@ def this_mac_name(checkout: Path | None = None) -> str:
         return ""
     try:
         data = tomllib.loads(path.read_text())
-    except tomllib.TOMLDecodeError as exc:
+    except (OSError, tomllib.TOMLDecodeError) as exc:
         raise HostsError(f"{path}: {exc}") from exc
     name = data.get("name", "")
     if set(data) != {"name"} or not isinstance(name, str) or not NAME_RE.match(name):
@@ -117,6 +117,6 @@ def load(checkout: Path | None = None) -> Hosts | None:
         return None
     try:
         data = tomllib.loads(path.read_text())
-    except tomllib.TOMLDecodeError as exc:
+    except (OSError, tomllib.TOMLDecodeError) as exc:
         raise HostsError(f"{path}: {exc}") from exc
     return parse(data, this_mac_name(folder))

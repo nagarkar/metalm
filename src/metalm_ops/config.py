@@ -212,6 +212,27 @@ def _databases(rows: list[dict]) -> list[Database]:
     return databases
 
 
+def _repos(rows: list[dict]) -> list[Repo]:
+    """Validate repository entries in order and expand their paths."""
+    repos = []
+    for i, row in enumerate(rows):
+        where = f"repo[{i}]"
+        _check(where, row, KNOWN["repo"])
+        for key in ("name", "path"):
+            if key not in row:
+                raise ConfigError(f"{where}: {key} is required")
+        if any(repo.name == row["name"] for repo in repos):
+            raise ConfigError(f"{where}.name: {row['name']!r} is listed twice")
+        agents = row.get("agents", [])
+        if not all(isinstance(a, str) and LABEL_RE.match(a) for a in agents):
+            raise ConfigError(f"{where}.agents: expected launch agent labels")
+        ports = row.get("ports", [])
+        if not all(isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in ports):
+            raise ConfigError(f"{where}.ports: expected port numbers")
+        repos.append(Repo(row["name"], _path(row["path"]), row.get("github", ""), tuple(ports), tuple(agents)))
+    return repos
+
+
 def parse(data: dict) -> Config:
     """Validate a parsed ops.toml and build the Config."""
     top = {k: v for k, v in data.items() if k not in TABLES | ARRAYS}
@@ -238,22 +259,7 @@ def parse(data: dict) -> Config:
 
     databases = _databases(data.get("database", []))
 
-    repos = []
-    for i, row in enumerate(data.get("repo", [])):
-        where = f"repo[{i}]"
-        _check(where, row, KNOWN["repo"])
-        for key in ("name", "path"):
-            if key not in row:
-                raise ConfigError(f"{where}: {key} is required")
-        if any(repo.name == row["name"] for repo in repos):
-            raise ConfigError(f"{where}.name: {row['name']!r} is listed twice")
-        agents = row.get("agents", [])
-        if not all(isinstance(a, str) and LABEL_RE.match(a) for a in agents):
-            raise ConfigError(f"{where}.agents: expected launch agent labels")
-        ports = row.get("ports", [])
-        if not all(isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in ports):
-            raise ConfigError(f"{where}.ports: expected port numbers")
-        repos.append(Repo(row["name"], _path(row["path"]), row.get("github", ""), tuple(ports), tuple(agents)))
+    repos = _repos(data.get("repo", []))
 
     return Config(
         label_prefix=top["label_prefix"],

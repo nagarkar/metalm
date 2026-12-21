@@ -8,6 +8,12 @@
 // macOS grants notifications only to an app LaunchServices started. `open` cannot
 // pass an exit code back, so the result goes to --status-file: "ok", or why the
 // banner was not shown. The first launch asks the owner once to allow it.
+//
+//   open -n "SuperLM Notifier.app" --args --status --status-file F
+//
+// posts nothing and writes whether macOS lets SuperLM show banners: "allowed",
+// "denied", or "not asked yet" (no banner has been tried), so a doctor can check
+// the owner's one setting without sending one.
 import Foundation
 import UserNotifications
 
@@ -22,6 +28,22 @@ func finish(_ code: Int32, _ message: String) -> Never {
         try? (message + "\n").write(toFile: path, atomically: true, encoding: .utf8)
     }
     exit(code)
+}
+
+if CommandLine.arguments.contains("--status") {
+    let asked = DispatchSemaphore(value: 0)
+    var answer = "no answer from macOS"
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: answer = "allowed"
+        case .denied: answer = "denied"
+        case .notDetermined: answer = "not asked yet"
+        @unknown default: answer = "unknown (\(settings.authorizationStatus.rawValue))"
+        }
+        asked.signal()
+    }
+    _ = asked.wait(timeout: .now() + 20)
+    finish(answer == "allowed" ? 0 : 1, answer)
 }
 
 guard let repo = arg("--repo"), let body = arg("--body") else {

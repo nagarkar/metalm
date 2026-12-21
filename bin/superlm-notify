@@ -4,6 +4,7 @@
 # message.
 #
 #   superlm-notify --repo tradelm [--title "Nightly job"] --body "Failed: refresh-bars."
+#   superlm-notify --status   # are SuperLM banners allowed? posts nothing
 #
 # Exits 0 when macOS took the banner; 1, with the reason on stderr, when it was
 # not shown (app not built: run metalm's install.sh; notifications not allowed:
@@ -17,6 +18,17 @@ if [ ! -x "$APP/Contents/MacOS/superlm-notifier" ]; then
 fi
 status="$(mktemp)"
 trap 'rm -f "$status"' EXIT
+if [ "${1:-}" = "--status" ]; then
+  # Asks macOS, posts nothing: "allowed" (exit 0), else "denied" or "not asked yet" (exit 1).
+  /usr/bin/open -n "$APP" --args --status --status-file "$status" >/dev/null 2>&1
+  waited=0
+  while [ ! -s "$status" ] && [ "$waited" -lt 30 ]; do sleep 1; waited=$((waited + 1)); done
+  result="$(cat "$status" 2>/dev/null)"
+  echo "SuperLM notifications: ${result:-no answer from the notifier}"
+  [ "$result" = "allowed" ] && exit 0
+  echo "turn them on: System Settings → Notifications → SuperLM" >&2
+  exit 1
+fi
 # Launched as an app (macOS grants notifications only then). `open -W` can return
 # before the app is done, so wait on its status file, as long as the app waits.
 /usr/bin/open -n "$APP" --args "$@" --status-file "$status" >/dev/null 2>&1

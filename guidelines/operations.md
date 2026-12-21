@@ -87,8 +87,9 @@ The owner works on the same repos from more than one Mac. GitHub carries the cod
 - The worker's address, user and key live in `~/.ssh/config` under the host name `lm-worker`, never in git. The owner sets up SSH, its keys and the power settings on both Macs.
 - A branch belongs to the Mac that made it; only that Mac commits to it. Name it `<mac>/<topic>`, with a short name per Mac. A branch the harness named (`claude/…`) belongs to the Mac its session ran on.
 - To carry on from the other Mac: commit and push, run `lm-sync` there, and start a new branch from the pushed one. The old branch takes no more commits.
-- One Mac is the live Mac: the one whose metalm checkout has `ops.toml`. Only it runs launch agents, scheduled jobs, backups and auto-improve, and only it opens the live databases. On any other Mac use test data and sandbox servers, and print no launch agent to install.
-- Moving a live job: the owner unloads it on the old Mac, its data moves, then the owner loads it on the new one. Never both at once.
+- One Mac is the live Mac: the one whose metalm checkout has `ops.toml`. It runs the backups, auto-improve and the ops dashboard, and its dashboard checks every repo's agents on whichever Mac runs them.
+- Which Mac runs a repo's served apps, launch agents and Claude scheduled tasks: its **primary** in `hosts.toml` in the main metalm checkout (shape: `hosts.example.toml`; rules: `metalm_ops.hosts`). Install a job only on its repo's primary; the secondary is for test and manual runs while the primary is off. Each Mac names itself in `mac.toml` there. Both files stay out of git; lm-sync carries `hosts.toml` and never `mac.toml`.
+- Moving a repo's jobs: set its primary in `hosts.toml`; move its data; load its agents on the new Mac (from that Mac, or over `ssh lm-other-mac`), check them, then unload them on the old one. The dashboard shows an agent still loaded on the old Mac as amber until then. Never both at once for a job that sends, posts or writes live data.
 - `.venv`, databases, `ops.toml` and `settings.local.json` are per Mac; neither git nor `lm-sync` carries them. Committed files name no home folder: use `~` or a setting.
 
 ## Credentials

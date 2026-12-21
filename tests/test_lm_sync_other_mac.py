@@ -279,3 +279,13 @@ def test_the_other_mac_cannot_name_a_place_outside(macs: tuple[Mac, Mac], monkey
     outside = [".zshrc", ".ssh/config", f"{REPOS}/podlm/../../../.zshrc", "/etc/x", f"{REPOS}/podlm/README.md", "note:-podlm/../../x.md", "note:/MEMORY.md"]
     failed = lm_sync_other_mac.apply(here.home, REPOS, [{"key": key, "new": new, "expected": None} for key in outside], {})
     assert sorted(failed) == sorted(outside)
+
+
+def test_the_repo_placement_file_travels_and_the_mac_name_stays(macs: tuple[Mac, Mac]) -> None:
+    """metalm_ops.hosts: hosts.toml is carried between the Macs, mac.toml never is."""
+    here, there = macs
+    here.file(f"{REPOS}/podlm/hosts.toml", 'macs = ["imac", "mini"]\n')
+    here.file(f"{REPOS}/podlm/mac.toml", 'name = "imac"\n')
+    here.sync()
+    assert (there.home / REPOS / "podlm/hosts.toml").read_text() == 'macs = ["imac", "mini"]\n'
+    assert not (there.home / REPOS / "podlm/mac.toml").exists()

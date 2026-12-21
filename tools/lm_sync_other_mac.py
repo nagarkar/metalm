@@ -11,7 +11,8 @@ What is carried, each as one item:
 
 What stays per Mac: ports, page addresses, and folder, database and command paths. Two Macs' programs on one SQLite file
 damage it, and an address names the Mac that serves it (guidelines/operations.md#two-macs). Also `ops.toml`, which marks the
-live Mac, and Claude's `settings.local.json`.
+live Mac, metalm's `mac.toml`, which names this Mac, and Claude's `settings.local.json`. metalm's `hosts.toml` (each repo's
+primary Mac) is an ignored root `*.toml`, so it is carried like any other.
 
 Which side wins: both Macs keep a fingerprint of every item as the last run left it. An item changed on one Mac since then is
 carried to the other. One changed on both is left alone and named; `--take here|there` settles it. A key missing on one Mac
@@ -42,6 +43,7 @@ STATE = ".local/state/metalm/lm-sync.json"
 BACKUPS = ".local/state/metalm/sync-backups"
 PROJECTS = ".claude/projects"
 LIVE_MAC_MARKER = "ops.toml"
+PER_MAC_FILES = (LIVE_MAC_MARKER, "mac.toml")  # metalm's per-Mac files: the live Mac's ops list, and this Mac's own name
 MAX_BYTES = 1_000_000
 ONE_SIDED = "carried on one Mac"  # nothing for --take to choose between
 ASSIGNMENT = re.compile(r"\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)")
@@ -115,7 +117,7 @@ def _ignored_files(checkout: Path) -> list[str]:
                 wanted.append(entry)
         elif re.fullmatch(r"client_secret.*\.json|.*token.*\.json", path.name) or (path.suffix == ".toml" and "/" not in entry):
             wanted.append(entry)
-    return [entry for entry in wanted if not Path(entry).name.startswith(LIVE_MAC_MARKER)]
+    return [entry for entry in wanted if not Path(entry).name.startswith(PER_MAC_FILES)]
 
 
 def _home_files(home: Path, names: list[str]) -> list[str]:

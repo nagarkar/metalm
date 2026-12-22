@@ -269,3 +269,36 @@ def test_failed_command_says_what_it_said(tmp_path, monkeypatch):
     from metalm_ops.config import Repo
 
     assert status.checkout_row(Repo("alm", tmp_path)).detail == "git failed: fatal: not a git repository"
+
+
+@pytest.mark.parametrize(
+    "outcome, hours, loaded, level, detail",
+    [
+        (None, 0, True, "amber", "no run yet"),
+        ("failed", 37, False, "red", "last run failed: suite failed"),
+        ("merged", 36, True, "green", "merged: 36 h ago"),
+        ("merged", 37, True, "red", "last run 37 h ago; expected within 36 h"),
+        ("merged", 37, False, "amber", "last run 37 h ago; expected within 36 h"),
+        ("skipped", 1, False, "green", "skipped: 1 h ago"),
+    ],
+)
+def test_improve_latest_run_status(tmp_path, monkeypatch, outcome, hours, loaded, level, detail):
+    """Preserve failure priority, the age boundary and the missing-agent distinction."""
+    from types import SimpleNamespace
+
+    from metalm_ops.improve import brake, store
+
+    cfg = SimpleNamespace(state_dir=tmp_path, improve=SimpleNamespace(enabled=True))
+    runs = [] if outcome is None else [{"finished": (NOW - timedelta(hours=hours)).isoformat(), "outcome": outcome, "reason": "suite failed"}]
+
+    def read_brake(configuration, *, fetch):
+        assert configuration is cfg and fetch is False
+        return []
+
+    def read_runs(configuration, *, repo, limit):
+        assert configuration is cfg and repo == "alm" and limit == 1
+        return runs
+
+    monkeypatch.setattr(brake, "read", read_brake)
+    monkeypatch.setattr(store, "read_runs", read_runs)
+    assert status.improve_row(cfg, "alm", NOW, loaded=loaded) == status.Check("auto-improve", level, detail)

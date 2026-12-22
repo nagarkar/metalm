@@ -318,7 +318,11 @@ def improve_row(configuration: Config, repository: str, now: datetime, *, loaded
     runs = store.read_runs(configuration, repo=repository, limit=1)
     if not runs:
         return Check("auto-improve", AMBER, "no run yet")
-    latest = runs[0]
+    return _latest_improve_check(runs[0], now, loaded=loaded)
+
+
+def _latest_improve_check(latest: dict, now: datetime, *, loaded: bool) -> Check:
+    """Assess the latest run's outcome and age, with failures taking priority."""
     age = now - datetime.fromisoformat(latest["finished"])
     if latest["outcome"] == "failed":
         return Check("auto-improve", RED, f"last run failed: {latest['reason']}")

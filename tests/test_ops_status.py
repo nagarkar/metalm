@@ -75,17 +75,18 @@ def test_malformed_health_response_is_red():
             thread.join(timeout=5)
 
 
-def test_health_against_real_socket_times_out_fast():
+def test_health_against_real_socket_times_out_fast(monkeypatch):
     import socket
     import time
 
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(1)  # accepts, never answers
-    start = time.monotonic()
-    row = status.health(sock.getsockname()[1])
-    sock.close()
-    assert row.level == "red" and time.monotonic() - start < 5
+    assert status.HEALTH_TIMEOUT == 3
+    monkeypatch.setattr(status, "HEALTH_TIMEOUT", 0.05)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)  # accepts, never answers
+        start = time.monotonic()
+        row = status.health(sock.getsockname()[1])
+        assert row.level == "red" and time.monotonic() - start < 1
 
 
 def test_conformance_parses_repos_md():

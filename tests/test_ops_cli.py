@@ -192,6 +192,74 @@ def test_improve_commands_preserve_execution(tmp_path, capsys, monkeypatch, word
     assert calls == [expected]
 
 
+@pytest.mark.parametrize("json_output", [False, True])
+@pytest.mark.parametrize(
+    "board, expected, exit_code",
+    [
+        ({}, "\n", 0),
+        (
+            {
+                "ok": False,
+                "merged": [{"finished": "now", "repo": "alm", "lens": "modularity", "pr_url": "url", "title": "title", "finding": "size"}],
+                "reason": "finished waiting",
+                "repos": [{"name": "alm", "brake": True, "D": 1, "T": 2, "today": 0, "overdue": 3}, {"name": "blm"}],
+                "rows": [{"repo": "alm", "outcome": "skipped"}],
+                "hunt": {"target": 75, "used": 20, "allowed": 25, "hunts": 2, "stopped": "quota"},
+                "usage": {"calls": 3, "codex_calls": 9, "review_cost_usd": 1.25},
+                "caps": {"runs": 4},
+                "next": "review",
+            },
+            "now alm modularity url title size\nfinished waiting\n"
+            "alm: braked D=1 T=2 today=0 overdue=3\nblm: not braked D= T= today= overdue=\n"
+            "alm   skipped\n"
+            "bug hunts: target 75% of the weekly Codex quota; 20% of the week used, 25% planned by now; 2 hunts this slot, stopped: quota\n"
+            "usage: 3 calls; review cost $1.25\ncaps: runs=4\nnext: review\n",
+            1,
+        ),
+        (
+            {
+                "repos": [
+                    {
+                        "name": "alm",
+                        "files": 2,
+                        "counts": {"docs": 1},
+                        "timings": "cached",
+                        "errors": "unreadable file",
+                        "findings": [{"signal": "docs", "lenses": ["documentation"], "path": "src/a.py", "start_line": 3, "detail": "missing docstring"}],
+                    },
+                    {"name": "blm", "files": 0, "counts": {}, "errors": [], "findings": []},
+                ],
+            },
+            "alm: 2 files; docs=1; timings: cached; errors: unreadable file\n"
+            "  docs        documentation      src/a.py:3 missing docstring\nblm: 0 files; \n",
+            0,
+        ),
+        (
+            {"reason": "not a merge report", "hunt": {"used": None}, "usage": {"codex_calls": 2}},
+            "bug hunts: target ?% of the weekly Codex quota; quota not read; a hunt may run\nusage: 2 calls; review cost $0.00\n",
+            0,
+        ),
+    ],
+)
+def test_improve_board_output(tmp_path, capsys, monkeypatch, board, expected, exit_code, json_output):
+    """Aggregate improvement results retain text order, JSON contents and exit codes."""
+    cfg = make_cfg(tmp_path, databases=[])
+    monkeypatch.setattr(cli, "load", lambda path: cfg)
+
+    def collect(config, *, repo):
+        assert config is cfg and repo == "alm"
+        return board
+
+    monkeypatch.setattr(cli.improve, "status", collect)
+    assert cli.main(["improve", "status", "--repo", "alm"] + (["--json"] if json_output else [])) == exit_code
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    if json_output:
+        assert json.loads(captured.out) == board
+    else:
+        assert captured.out == expected
+
+
 def test_help_lists_every_leaf(capsys):
     cli.main(["help"])
     out = capsys.readouterr().out

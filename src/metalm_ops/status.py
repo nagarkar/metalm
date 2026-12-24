@@ -279,6 +279,7 @@ def collect(cfg: Config, *, now: datetime | None = None) -> dict:
 
 
 def worst(checks: list[Check]) -> str:
+    """Return the most severe level among checks (red, then amber, then green), or green for an empty list."""
     return max((c.level for c in checks), key=ORDER.__getitem__, default=GREEN)
 
 

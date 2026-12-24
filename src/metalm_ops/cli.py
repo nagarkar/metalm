@@ -229,6 +229,42 @@ def _improve_run_lines(row: dict) -> list[str]:
     return lines
 
 
+def _improve_lines(board: dict) -> list[str]:
+    """Format aggregate improvement results for text output."""
+    lines = [" ".join(str(row.get(key) or "") for key in ("finished", "repo", "lens", "pr_url", "title", "finding")) for row in board.get("merged", [])]
+    if "reason" in board and "merged" in board:
+        lines.append(board["reason"])
+    for repository in board.get("repos", []):
+        if "findings" in repository:
+            counts = ", ".join(f"{name}={count}" for name, count in repository["counts"].items())
+            lines.append(
+                f"{repository['name']}: {repository['files']} files; {counts}"
+                + (f"; timings: {repository['timings']}" if repository.get("timings") else "")
+                + (f"; errors: {repository['errors']}" if repository["errors"] else "")
+            )
+            lines.extend(
+                f"  {item['signal']:<11} {item['lenses'][0]:<18} {item['path']}:{item['start_line']} {item['detail']}" for item in repository["findings"]
+            )
+            continue
+        lines.append(
+            f"{repository['name']}: {'braked' if repository.get('brake') else 'not braked'} "
+            + " ".join(f"{key}={repository.get(key, '')}" for key in ("D", "T", "today", "overdue"))
+        )
+    for row in board.get("rows", []):
+        lines.extend(_improve_run_lines(row))
+    hunt = board.get("hunt")
+    if hunt:
+        reading = "quota not read" if hunt.get("used") is None else f"{hunt['used']:g}% of the week used, {hunt['allowed']:g}% planned by now"
+        done = f"; {hunt['hunts']} hunts this slot, stopped: {hunt['stopped']}" if "stopped" in hunt else f"; {hunt.get('reason') or 'a hunt may run'}"
+        lines.append(f"bug hunts: target {hunt.get('target', '?')}% of the weekly Codex quota; {reading}{done}")
+    usage = board.get("usage", {})
+    if usage:
+        lines.append(f"usage: {usage.get('calls', usage.get('codex_calls', 0))} calls; review cost ${usage.get('review_cost_usd', 0):.2f}")
+    if board.get("caps"):
+        lines.append("caps: " + ", ".join(f"{name}={value}" for name, value in board["caps"].items()))
+    return lines
+
+
 def _improve_board(args, cfg: Config) -> dict:
     """Execute the selected improvement operation and return its result board."""
     leaf = args.leaf
@@ -276,37 +312,7 @@ def dispatch(args, parser: argparse.ArgumentParser) -> int:
         return _improve_update(args, cfg)
     if leaf[0] == "improve":
         board = _improve_board(args, cfg)
-        lines = [" ".join(str(row.get(key) or "") for key in ("finished", "repo", "lens", "pr_url", "title", "finding")) for row in board.get("merged", [])]
-        if "reason" in board and "merged" in board:
-            lines.append(board["reason"])
-        for repository in board.get("repos", []):
-            if "findings" in repository:
-                counts = ", ".join(f"{name}={count}" for name, count in repository["counts"].items())
-                lines.append(
-                    f"{repository['name']}: {repository['files']} files; {counts}"
-                    + (f"; timings: {repository['timings']}" if repository.get("timings") else "")
-                    + (f"; errors: {repository['errors']}" if repository["errors"] else "")
-                )
-                lines.extend(
-                    f"  {item['signal']:<11} {item['lenses'][0]:<18} {item['path']}:{item['start_line']} {item['detail']}" for item in repository["findings"]
-                )
-                continue
-            lines.append(
-                f"{repository['name']}: {'braked' if repository.get('brake') else 'not braked'} "
-                + " ".join(f"{key}={repository.get(key, '')}" for key in ("D", "T", "today", "overdue"))
-            )
-        for row in board.get("rows", []):
-            lines.extend(_improve_run_lines(row))
-        hunt = board.get("hunt")
-        if hunt:
-            reading = "quota not read" if hunt.get("used") is None else f"{hunt['used']:g}% of the week used, {hunt['allowed']:g}% planned by now"
-            done = f"; {hunt['hunts']} hunts this slot, stopped: {hunt['stopped']}" if "stopped" in hunt else f"; {hunt.get('reason') or 'a hunt may run'}"
-            lines.append(f"bug hunts: target {hunt.get('target', '?')}% of the weekly Codex quota; {reading}{done}")
-        usage = board.get("usage", {})
-        if usage:
-            lines.append(f"usage: {usage.get('calls', usage.get('codex_calls', 0))} calls; review cost ${usage.get('review_cost_usd', 0):.2f}")
-        if board.get("caps"):
-            lines.append("caps: " + ", ".join(f"{name}={value}" for name, value in board["caps"].items()))
+        lines = _improve_lines(board)
         _board(args, board, lines)
         return 0 if board.get("ok", True) else 1
     if leaf[0] == "backup":

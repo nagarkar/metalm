@@ -7,6 +7,7 @@ Sources: operations.md#served-apps (loopback only, 421 for other hosts,
 from __future__ import annotations
 
 import http.client
+import json
 import threading
 from http.server import ThreadingHTTPServer
 
@@ -51,6 +52,30 @@ def get(port, path, host="127.0.0.1"):
 
 def test_health(live):
     assert get(live[0], "/health") == (200, b"ok\n")
+
+
+def test_get_responses_preserve_queries_state_and_headers(live):
+    port, state = live
+    for current in (None, STATUS):
+        state.status = current
+        cases = [
+            ("/health", 200, b"ok\n", "text/plain"),
+            ("/", 200, server.render(current).encode(), "text/html; charset=utf-8"),
+            ("/status.json", 200, json.dumps(current).encode(), "application/json"),
+            ("/missing", 404, b"not found\n", "text/plain"),
+        ]
+        for path, code, body, kind in cases:
+            con = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                con.request("GET", path + "?check=1", headers={"Host": "localhost"})
+                response = con.getresponse()
+                assert response.status == code
+                assert response.getheader("Content-Type") == kind
+                assert response.getheader("Content-Length") == str(len(body))
+                assert response.getheader("Cache-Control") == "no-store"
+                assert response.read() == body
+            finally:
+                con.close()
 
 
 @pytest.mark.parametrize("host, code", [("127.0.0.1:1", 200), ("localhost", 200), ("box.example.ts.net:8443", 200), ("evil.example.com", 421), ("", 421)])

@@ -147,6 +147,19 @@ class State:
             self.status = result
 
 
+def _get_response(path: str, state: State) -> tuple[int, bytes, str]:
+    if path == "/health":
+        return 200, b"ok\n", "text/plain"
+    if path == "/":
+        return 200, render(state.status).encode(), "text/html; charset=utf-8"
+    if path == "/status.json":
+        return 200, json.dumps(state.status).encode(), "application/json"
+    if path in ASSETS:
+        name, kind = ASSETS[path]
+        return 200, resources.files("metalm_ops").joinpath("assets", name).read_bytes(), kind
+    return 404, b"not found\n", "text/plain"
+
+
 def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:  # the launch agent's log gets errors only
@@ -164,16 +177,7 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
             if not host_allowed(self.headers.get("Host", "")):
                 return self._send(421, b"misdirected request\n", "text/plain")
             path = self.path.split("?", 1)[0]
-            if path == "/health":
-                return self._send(200, b"ok\n", "text/plain")
-            if path == "/":
-                return self._send(200, render(state.status).encode(), "text/html; charset=utf-8")
-            if path == "/status.json":
-                return self._send(200, json.dumps(state.status).encode(), "application/json")
-            if path in ASSETS:
-                name, kind = ASSETS[path]
-                return self._send(200, resources.files("metalm_ops").joinpath("assets", name).read_bytes(), kind)
-            return self._send(404, b"not found\n", "text/plain")
+            return self._send(*_get_response(path, state))
 
         def do_POST(self) -> None:
             if not host_allowed(self.headers.get("Host", "")):

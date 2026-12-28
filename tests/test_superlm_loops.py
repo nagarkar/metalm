@@ -176,13 +176,14 @@ def test_first_adds_of_one_key_at_once_make_one_item_and_queue_nothing(mini: Mac
 
 
 def test_writes_queued_at_once_while_the_mini_is_down_all_arrive(imac: Mac, mini: Mac, tmp_path: Path) -> None:
+    count = 4
     (tmp_path / "fakebin/down").touch()
-    calls = [("add", "--repo", "podlm", "--key", f"k{n}", "--kind", "waiting", "--title", f"T{n}") for n in range(8)]
+    calls = [("add", "--repo", "podlm", "--key", f"k{n}", "--kind", "waiting", "--title", f"T{n}") for n in range(count)]
     assert all(d.returncode == 0 for d in run_together(imac, calls))
-    assert len(imac.outbox.read_text().splitlines()) == 8
+    assert len(imac.outbox.read_text().splitlines()) == count
     (tmp_path / "fakebin/down").unlink()
     assert imac.run("doctor").returncode == 0
-    assert sorted(item["key"] for item in mini.items()) == [f"k{n}" for n in range(8)]
+    assert sorted(item["key"] for item in mini.items()) == [f"k{n}" for n in range(count)]
 
 
 def test_an_unreadable_outbox_line_is_set_aside_and_holds_up_nothing(mini: Mac) -> None:

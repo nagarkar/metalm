@@ -265,6 +265,7 @@ def write(argv: list[str]) -> str:
 
 
 def outbox() -> Path:
+    """Return the path to the queued-write outbox in the state directory."""
     return state() / OUTBOX_NAME
 
 

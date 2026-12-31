@@ -248,14 +248,24 @@ def run_command(command: str, worktree: Path, log: Any, connection: Connection) 
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
-    copier = threading.Thread(target=copy_output, args=(process.stdout, log), daemon=True)
+    output_errors: queue.Queue[OSError] = queue.Queue()
+
+    def copy() -> None:
+        try:
+            copy_output(process.stdout, log)
+        except OSError as error:
+            output_errors.put(error)
+
+    copier = threading.Thread(target=copy, daemon=True)
     copier.start()
     try:
         (worktree.parent / "command.json").write_text(json.dumps({"process_id": process.pid, "started": process_start(process.pid)}))
         while True:
+            if not output_errors.empty():
+                raise Failed(f"cannot capture command output: {output_errors.get_nowait()}")
             with contextlib.suppress(subprocess.TimeoutExpired):
                 code = process.wait(timeout=0.2)
-                return code if code >= 0 else 128 - code  # as a shell reports a command ended by a signal
+                break
             connection.check()
     except Stopped:
         signal_group(process.pid, signal.SIGTERM)
@@ -266,6 +276,9 @@ def run_command(command: str, worktree: Path, log: Any, connection: Connection) 
         signal_group(process.pid, signal.SIGKILL)  # what the command left running in the background
         process.wait()
         copier.join(timeout=STOP_GRACE_SECONDS)
+    if not output_errors.empty():
+        raise Failed(f"cannot capture command output: {output_errors.get_nowait()}")
+    return code if code >= 0 else 128 - code  # as a shell reports a command ended by a signal
 
 
 def add_worktrees(state: Path, folder: Path, commits: dict[str, dict[str, str]]) -> None:

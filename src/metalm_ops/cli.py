@@ -108,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             if group not in groups:
                 g = top.add_parser(group, help=f"{group} verbs", description=f"{group} verbs")
+                _globals(g, default=argparse.SUPPRESS)
                 groups[group] = g.add_subparsers(dest="verb", metavar="subverb")
             leaf = _leaf(groups[group], group, verb)
         _globals(leaf, default=argparse.SUPPRESS)  # accepted after the verb too

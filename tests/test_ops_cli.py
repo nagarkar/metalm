@@ -28,6 +28,17 @@ def leaves():
     return [(g, v) for g, v in cli.LEAVES]
 
 
+@pytest.mark.parametrize("words", [["backup", "run"], ["improve", "status"], ["schedule", "print", "backup"]])
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_global_options_at_each_command_level(words, position):
+    """Source: cli.md#declare-and-launch: global options work anywhere on the line."""
+    options = ["--json", "--config", "alternate.toml"]
+    args = cli.build_parser().parse_args(words[:position] + options + words[position:])
+    assert args.leaf == tuple(words[:2])
+    assert args.json is True
+    assert args.config == Path("alternate.toml")
+
+
 @pytest.mark.parametrize("group, verb", leaves())
 def test_every_leaf_has_description_and_example(capsys, group, verb):
     assert cli.main(["help", group] + ([verb] if verb else [])) == 0
